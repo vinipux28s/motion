@@ -1,0 +1,30 @@
+# /docker-compose.yml
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: motion_admin
+      POSTGRES_PASSWORD: super_secret_password_change_me
+      POSTGRES_DB: motion_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    build: 
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: always
+    ports:
+      - "5000:8080"
+    environment:
+      - ConnectionStrings__DefaultConnection=Host=db;Database=motion_db;Username=motion_admin;Password=super_secret_password_change_me
+    depends_on:
+      - db
+
+volumes:
+  pgdata:

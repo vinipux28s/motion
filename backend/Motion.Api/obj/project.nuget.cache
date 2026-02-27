@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "2ExICAUwAcQ=",
+  "success": true,
+  "projectFilePath": "C:\\Users\\viniw\\dev\\projects\\motion\\backend\\Motion.Api\\Motion.Api.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\viniw\\.nuget\\packages\\microsoft.aspnetcore.openapi\\10.0.0\\microsoft.aspnetcore.openapi.10.0.0.nupkg.sha512",
+    "C:\\Users\\viniw\\.nuget\\packages\\microsoft.openapi\\2.0.0\\microsoft.openapi.2.0.0.nupkg.sha512"
+  ],
+  "logs": []
+}
