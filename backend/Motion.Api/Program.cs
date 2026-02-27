@@ -1,5 +1,6 @@
 var builder = WebApplication.CreateBuilder(args);
 
+// TEST DEPLOY
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
