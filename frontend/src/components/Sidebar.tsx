@@ -159,7 +159,7 @@ export function Sidebar() {
   return (
     <TooltipProvider delayDuration={400}>
       <aside
-        className="group/sidebar flex h-full w-[260px] shrink-0 flex-col overflow-hidden
+        className="group/sidebar flex h-full w-full shrink-0 flex-col overflow-hidden
                    border-r border-[var(--color-sidebar-border)] bg-[var(--color-sidebar)]"
       >
         {/* ── Workspace header ──────────────────────────────── */}
