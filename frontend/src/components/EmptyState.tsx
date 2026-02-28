@@ -1,8 +1,10 @@
 import { useCallback } from "react";
 import { motion } from "framer-motion";
-import { FileText, Plus } from "lucide-react";
+import { FileText, Plus, Sparkles } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
+import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 
 export function EmptyState() {
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -21,63 +23,82 @@ export function EmptyState() {
   return (
     <div className="flex h-full items-center justify-center">
       <motion.div
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.25, 0.1, 0.25, 1] }}
-        className="flex flex-col items-center gap-6 max-w-md text-center px-8"
+        transition={{ duration: 0.5, ease: [0.25, 0.1, 0.25, 1] }}
+        className="flex flex-col items-center gap-8 max-w-md text-center px-8"
       >
-        {/* Icon */}
+        {/* Animated icon */}
         <motion.div
-          initial={{ scale: 0.8, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ delay: 0.1, duration: 0.3, type: "spring", stiffness: 200 }}
-          className="flex h-16 w-16 items-center justify-center rounded-2xl
-                     bg-[var(--color-accent-muted)] text-[var(--color-accent)]"
+          initial={{ scale: 0.6, opacity: 0, rotate: -10 }}
+          animate={{ scale: 1, opacity: 1, rotate: 0 }}
+          transition={{
+            delay: 0.15,
+            duration: 0.5,
+            type: "spring",
+            stiffness: 200,
+            damping: 15,
+          }}
+          className="relative"
         >
-          <FileText size={32} strokeWidth={1.5} />
+          <div
+            className="flex h-20 w-20 items-center justify-center rounded-2xl
+                       bg-[var(--color-accent)]/10 border border-[var(--color-accent)]/20"
+          >
+            <FileText size={36} strokeWidth={1.5} className="text-[var(--color-accent)]" />
+          </div>
+          <motion.div
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ delay: 0.4, type: "spring", stiffness: 300 }}
+            className="absolute -top-1.5 -right-1.5 flex h-7 w-7 items-center justify-center
+                       rounded-full bg-[var(--color-accent)] shadow-lg shadow-[var(--color-accent)]/25"
+          >
+            <Sparkles size={14} className="text-white" />
+          </motion.div>
         </motion.div>
 
         {/* Text */}
-        <div className="space-y-2">
-          <h2 className="text-xl font-semibold text-[var(--color-text)]">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.25, duration: 0.4 }}
+          className="space-y-3"
+        >
+          <h2 className="text-2xl font-bold text-[var(--color-text)] tracking-tight">
             Welcome to Motion
           </h2>
-          <p className="text-sm text-[var(--color-text-tertiary)] leading-relaxed">
-            Your local-first knowledge base. Select a page from the sidebar
-            or create a new one to start writing.
+          <p className="text-sm text-[var(--color-text-tertiary)] leading-relaxed max-w-sm">
+            Your local-first block editor. Select a page from the sidebar
+            or create a new one to start capturing your thoughts.
           </p>
-        </div>
+        </motion.div>
 
         {/* CTA */}
-        <motion.button
-          onClick={handleCreate}
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
-          className="flex items-center gap-2 rounded-lg bg-[var(--color-accent)]
-                     px-5 py-2.5 text-sm font-medium text-white shadow-md
-                     hover:bg-[var(--color-accent-hover)]
-                     transition-colors duration-150 cursor-pointer"
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.35, duration: 0.4 }}
+          className="flex flex-col items-center gap-4"
         >
-          <Plus size={16} />
-          New Page
-        </motion.button>
+          <Button onClick={handleCreate} size="lg" className="gap-2 shadow-lg shadow-[var(--color-accent)]/20">
+            <Plus size={16} />
+            Create your first page
+          </Button>
 
-        {/* Keyboard hint */}
-        <div className="flex items-center gap-3 text-[11px] text-[var(--color-text-muted)]">
-          <span className="flex items-center gap-1">
-            <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-1.5 py-0.5">
-              ⌘K
-            </kbd>
-            Command palette
-          </span>
-          <span className="text-[var(--color-border)]">·</span>
-          <span className="flex items-center gap-1">
-            <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-1.5 py-0.5">
-              ⌘N
-            </kbd>
-            New page
-          </span>
-        </div>
+          {/* Keyboard hints */}
+          <div className="flex items-center gap-4 text-[11px] text-[var(--color-text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <Kbd>⌘K</Kbd>
+              Command palette
+            </span>
+            <span className="text-[var(--color-border)]">·</span>
+            <span className="flex items-center gap-1.5">
+              <Kbd>⌘N</Kbd>
+              New page
+            </span>
+          </div>
+        </motion.div>
       </motion.div>
     </div>
   );

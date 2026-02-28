@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useMemo, useCallback } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -9,10 +9,25 @@ import Highlight from "@tiptap/extension-highlight";
 import Typography from "@tiptap/extension-typography";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
+import { motion } from "framer-motion";
+import { FileText, Clock, MoreHorizontal } from "lucide-react";
 
 import { useBlockStore } from "@/stores/block-store";
 import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  TooltipProvider,
+} from "@/components/ui/tooltip";
 
 import "@/styles/editor.css";
 
@@ -30,12 +45,45 @@ function safeParseProps(json: string): BlockProperties {
   }
 }
 
+function formatRelativeTime(dateString?: string): string {
+  if (!dateString) return "";
+  const date = new Date(dateString);
+  const now = new Date();
+  const diff = now.getTime() - date.getTime();
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return date.toLocaleDateString();
+}
+
 export function BlockEditor({ pageId }: BlockEditorProps) {
-  const { blocks, updateBlock } = useBlockStore();
+  const { blocks, updateBlock, deleteBlock } = useBlockStore();
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const page = blocks.get(pageId);
   const pageProps = page ? safeParseProps(page.properties) : {};
+
+  const wordCount = useMemo(() => {
+    const content = (pageProps.content as string) || "";
+    const text = content.replace(/<[^>]*>/g, " ").trim();
+    if (!text) return 0;
+    return text.split(/\s+/).filter(Boolean).length;
+  }, [pageProps.content]);
+
+  const handleTitleChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (!page) return;
+      const current = safeParseProps(page.properties);
+      updateBlock(pageId, {
+        properties: { ...current, text: e.target.value },
+      });
+    },
+    [page, pageId, updateBlock]
+  );
 
   const editor = useEditor(
     {
@@ -97,33 +145,105 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   if (!page) return null;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Page title */}
-      <div className="pt-10 pb-4 px-8 w-full max-w-[720px] mx-auto shrink-0">
-        <input
-          type="text"
-          value={(pageProps.text as string) ?? "Untitled"}
-          onChange={(e) => {
-            const current = safeParseProps(page.properties);
-            updateBlock(pageId, {
-              properties: { ...current, text: e.target.value },
-            });
-          }}
-          className="w-full text-[2.2rem] font-bold bg-transparent border-none outline-none
-                     text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]
-                     caret-[var(--color-accent)] leading-tight"
-          placeholder="Untitled"
-          spellCheck={false}
-        />
-      </div>
+    <TooltipProvider delayDuration={300}>
+      <div className="flex flex-col h-full overflow-hidden">
+        {/* ── Page Header / Breadcrumb bar ────────────── */}
+        <motion.div
+          initial={{ opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2 }}
+          className="flex items-center gap-2 px-6 py-2 border-b border-[var(--color-border)]/50
+                     text-xs text-[var(--color-text-muted)] shrink-0"
+        >
+          <FileText size={12} className="text-[var(--color-accent)]" />
+          <span className="truncate max-w-[200px]">
+            {(pageProps.text as string) || "Untitled"}
+          </span>
 
-      {/* Floating selection toolbar */}
-      {editor && <FloatingToolbar editor={editor} />}
+          <div className="flex-1" />
 
-      {/* Editor body */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden">
-        <EditorContent editor={editor} />
+          {/* Word count */}
+          <span className="text-[var(--color-text-muted)] tabular-nums">
+            {wordCount} {wordCount === 1 ? "word" : "words"}
+          </span>
+
+          <span className="text-[var(--color-border)]">·</span>
+
+          {/* Last edited */}
+          {page.updated_at && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="flex items-center gap-1 cursor-default">
+                  <Clock size={11} />
+                  {formatRelativeTime(page.updated_at)}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                Last edited: {new Date(page.updated_at).toLocaleString()}
+              </TooltipContent>
+            </Tooltip>
+          )}
+
+          {/* More menu */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="rounded p-1 hover:bg-[var(--color-surface)] transition-colors">
+                <MoreHorizontal size={14} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                onClick={() => {
+                  if (editor) {
+                    const text = editor.getText();
+                    navigator.clipboard.writeText(text);
+                  }
+                }}
+              >
+                Copy as text
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  if (editor) {
+                    navigator.clipboard.writeText(editor.getHTML());
+                  }
+                }}
+              >
+                Copy as HTML
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
+                onClick={() => deleteBlock(pageId)}
+              >
+                Delete page
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </motion.div>
+
+        {/* ── Page title ────────────────────────── */}
+        <div className="pt-10 pb-4 px-8 w-full max-w-[720px] mx-auto shrink-0">
+          <input
+            type="text"
+            value={(pageProps.text as string) ?? "Untitled"}
+            onChange={handleTitleChange}
+            className="w-full text-[2.2rem] font-bold bg-transparent border-none outline-none
+                       text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]
+                       caret-[var(--color-accent)] leading-tight tracking-tight"
+            placeholder="Untitled"
+            spellCheck={false}
+          />
+        </div>
+
+        {/* Floating selection toolbar */}
+        {editor && <FloatingToolbar editor={editor} />}
+
+        {/* ── Editor body ───────────────────────── */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden">
+          <EditorContent editor={editor} />
+        </div>
       </div>
-    </div>
+    </TooltipProvider>
   );
 }
