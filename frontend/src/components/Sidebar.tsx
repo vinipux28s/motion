@@ -38,6 +38,7 @@ import {
   TooltipProvider,
 } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
+import { useUIStore } from "@/stores/ui-store";
 
 export function Sidebar() {
   const {
@@ -61,6 +62,7 @@ export function Sidebar() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isCreatingPage, setIsCreatingPage] = useState(false);
   const [hoveredPageId, setHoveredPageId] = useState<string | null>(null);
+  const openSettings = useUIStore((s) => s.openSettings);
 
   // Bootstrap
   useEffect(() => {
@@ -197,7 +199,7 @@ export function Sidebar() {
               <TooltipContent side="bottom">Settings</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem>
+              <DropdownMenuItem onClick={openSettings}>
                 <Settings size={14} />
                 <span>Workspace settings</span>
               </DropdownMenuItem>

@@ -5,8 +5,10 @@ import { Sidebar } from './components/Sidebar';
 import { BlockEditor } from './components/BlockEditor';
 import { EmptyState } from './components/EmptyState';
 import { CommandPalette } from './components/CommandPalette';
+import { SettingsDialog } from './components/SettingsDialog';
 import { useBlockStore } from './stores/block-store';
 import { useWorkspaceStore } from './stores/workspace-store';
+import { useUIStore } from './stores/ui-store';
 import { startSyncLoop, stopSyncLoop } from './lib/sync-engine';
 import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
 
@@ -23,6 +25,9 @@ function AppLayout() {
   const activePageId = useBlockStore((s) => s.activePageId);
   useWorkspaceStore((s) => s.activeWorkspaceId);
   useKeyboardShortcuts();
+
+  const settingsOpen = useUIStore((s) => s.settingsOpen);
+  const closeSettings = useUIStore((s) => s.closeSettings);
 
   useEffect(() => {
     startSyncLoop();
@@ -62,6 +67,10 @@ function AppLayout() {
       </main>
 
       <CommandPalette />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={(open) => !open && closeSettings()}
+      />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
+import { useUIStore } from "@/stores/ui-store";
 import type { Block, BlockProperties } from "@/types";
 
 export function CommandPalette() {
@@ -133,7 +134,10 @@ export function CommandPalette() {
                   <CommandItem
                     icon={<Settings size={15} />}
                     label="Settings"
-                    onSelect={() => setOpen(false)}
+                    onSelect={() => {
+                      setOpen(false);
+                      useUIStore.getState().openSettings();
+                    }}
                   />
                   <CommandItem
                     icon={<Keyboard size={15} />}
