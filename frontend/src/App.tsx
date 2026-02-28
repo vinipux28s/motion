@@ -20,6 +20,7 @@ import {
   TooltipProvider,
 } from './components/ui/tooltip';
 import { Kbd } from './components/ui/kbd';
+import { Toaster } from './components/ui/toaster';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -184,6 +185,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AppLayout />
+      <Toaster />
     </QueryClientProvider>
   );
 }
