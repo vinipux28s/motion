@@ -8,6 +8,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { useBlockStore } from './stores/block-store';
 import { useWorkspaceStore } from './stores/workspace-store';
 import { startSyncLoop, stopSyncLoop } from './lib/sync-engine';
+import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,6 +22,7 @@ const queryClient = new QueryClient({
 function AppLayout() {
   const activePageId = useBlockStore((s) => s.activePageId);
   useWorkspaceStore((s) => s.activeWorkspaceId);
+  useKeyboardShortcuts();
 
   useEffect(() => {
     startSyncLoop();
