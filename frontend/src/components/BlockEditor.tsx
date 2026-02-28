@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -10,11 +10,11 @@ import Typography from "@tiptap/extension-typography";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
 
-import { useBlockStore } from "../stores/block-store";
-import type { BlockProperties } from "../types";
+import { useBlockStore } from "@/stores/block-store";
+import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
 
-import "../styles/editor.css";
+import "@/styles/editor.css";
 
 const SAVE_DEBOUNCE_MS = 500;
 
@@ -34,7 +34,6 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const { blocks, updateBlock } = useBlockStore();
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // The page block contains the full HTML in properties.content
   const page = blocks.get(pageId);
   const pageProps = page ? safeParseProps(page.properties) : {};
 
@@ -61,7 +60,6 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         Highlight.configure({ multicolor: false }),
         Typography,
       ],
-      // Load HTML content from the page block properties
       content: (pageProps.content as string) || "<p></p>",
       editorProps: {
         attributes: {
@@ -81,14 +79,15 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
             .updateBlock(pageId, {
               properties: { ...currentProps, content: html },
             })
-            .catch((err) => console.error("Failed to save content:", err));
+            .catch((err: unknown) =>
+              console.error("Failed to save content:", err)
+            );
         }, SAVE_DEBOUNCE_MS);
       },
     },
-    [pageId] // recreate editor when page switches
+    [pageId]
   );
 
-  // Cleanup timer on unmount or page switch
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -98,9 +97,9 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   if (!page) return null;
 
   return (
-    <div className="editor-root">
+    <div className="flex flex-col h-full overflow-hidden">
       {/* Page title */}
-      <div className="editor-title-area">
+      <div className="pt-10 pb-4 px-8 w-full max-w-[720px] mx-auto shrink-0">
         <input
           type="text"
           value={(pageProps.text as string) ?? "Untitled"}
@@ -110,17 +109,19 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               properties: { ...current, text: e.target.value },
             });
           }}
-          className="editor-title-input"
+          className="w-full text-[2.2rem] font-bold bg-transparent border-none outline-none
+                     text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]
+                     caret-[var(--color-accent)] leading-tight"
           placeholder="Untitled"
           spellCheck={false}
         />
       </div>
 
-      {/* Floating selection toolbar - only visible on text selection */}
+      {/* Floating selection toolbar */}
       {editor && <FloatingToolbar editor={editor} />}
 
       {/* Editor body */}
-      <div className="editor-body">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden">
         <EditorContent editor={editor} />
       </div>
     </div>

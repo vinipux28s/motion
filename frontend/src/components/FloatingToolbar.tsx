@@ -1,6 +1,7 @@
-import { useCallback, useState, useRef, useEffect } from 'react';
-import { BubbleMenu } from '@tiptap/react';
-import type { Editor } from '@tiptap/react';
+import { useCallback, useState, useRef, useEffect } from "react";
+import { BubbleMenu } from "@tiptap/react";
+import type { Editor } from "@tiptap/react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Bold,
   Italic,
@@ -19,53 +20,49 @@ import {
   Eraser,
   Sparkles,
   MessageSquare,
-  AlignLeft,
-  AlignCenter,
-  AlignRight,
   Type,
   ChevronDown,
-} from 'lucide-react';
-
-import styles from './FloatingToolbar.module.css';
+  ChevronLeft,
+  CodeXml,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface FloatingToolbarProps {
   editor: Editor;
 }
 
-type Section = 'main' | 'turnInto' | 'ai';
+type Section = "main" | "turnInto" | "ai";
 
 export function FloatingToolbar({ editor }: FloatingToolbarProps) {
-  const [activeSection, setActiveSection] = useState<Section>('main');
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [activeSection, setActiveSection] = useState<Section>("main");
 
-  // Reset to main section when selection changes
   useEffect(() => {
-    const reset = () => setActiveSection('main');
-    editor.on('selectionUpdate', reset);
-    editor.on('blur', reset);
+    const reset = () => setActiveSection("main");
+    editor.on("selectionUpdate", reset);
+    editor.on("blur", reset);
     return () => {
-      editor.off('selectionUpdate', reset);
-      editor.off('blur', reset);
+      editor.off("selectionUpdate", reset);
+      editor.off("blur", reset);
     };
   }, [editor]);
 
   const handleLink = useCallback(() => {
-    const url = window.prompt('URL:');
+    const url = window.prompt("URL:");
     if (url) {
       editor.chain().focus().setLink({ href: url }).run();
     }
   }, [editor]);
 
   const currentBlockType = () => {
-    if (editor.isActive('heading', { level: 1 })) return 'Heading 1';
-    if (editor.isActive('heading', { level: 2 })) return 'Heading 2';
-    if (editor.isActive('heading', { level: 3 })) return 'Heading 3';
-    if (editor.isActive('bulletList')) return 'Bullet list';
-    if (editor.isActive('orderedList')) return 'Numbered list';
-    if (editor.isActive('taskList')) return 'Task list';
-    if (editor.isActive('blockquote')) return 'Quote';
-    if (editor.isActive('codeBlock')) return 'Code';
-    return 'Text';
+    if (editor.isActive("heading", { level: 1 })) return "Heading 1";
+    if (editor.isActive("heading", { level: 2 })) return "Heading 2";
+    if (editor.isActive("heading", { level: 3 })) return "Heading 3";
+    if (editor.isActive("bulletList")) return "Bullet list";
+    if (editor.isActive("orderedList")) return "Numbered list";
+    if (editor.isActive("taskList")) return "Task list";
+    if (editor.isActive("blockquote")) return "Quote";
+    if (editor.isActive("codeBlock")) return "Code";
+    return "Text";
   };
 
   return (
@@ -73,118 +70,294 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
       editor={editor}
       tippyOptions={{
         duration: 150,
-        placement: 'top-start',
+        placement: "top-start",
         offset: [0, 8],
-        animation: 'shift-away',
-        maxWidth: 'none',
+        animation: "shift-away",
+        maxWidth: "none",
         onHide() {
-          setActiveSection('main');
+          setActiveSection("main");
         },
       }}
     >
-      <div className={styles.menu} ref={menuRef}>
-        {activeSection === 'main' && (
-          <div className={styles.mainRow}>
-            {/* Turn into */}
-            <button
-              className={styles.turnIntoBtn}
-              onClick={() => setActiveSection('turnInto')}
-              title="Turn into"
+      <div
+        className="flex flex-col rounded-xl border border-[var(--color-border)]
+                   bg-[var(--color-surface-elevated)] shadow-lg backdrop-blur-xl
+                   overflow-hidden"
+      >
+        <AnimatePresence mode="wait" initial={false}>
+          {activeSection === "main" && (
+            <motion.div
+              key="main"
+              initial={{ opacity: 0, x: -8 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 8 }}
+              transition={{ duration: 0.12 }}
+              className="flex items-center gap-0.5 px-1.5 py-1"
             >
-              <Type size={13} />
-              <span>{currentBlockType()}</span>
-              <ChevronDown size={11} />
-            </button>
+              {/* Turn into */}
+              <button
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium
+                           text-[var(--color-text-secondary)]
+                           hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]
+                           transition-colors duration-75 cursor-pointer"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setActiveSection("turnInto");
+                }}
+              >
+                <Type size={12} />
+                <span>{currentBlockType()}</span>
+                <ChevronDown size={10} />
+              </button>
 
-            <div className={styles.sep} />
+              <Sep />
 
-            {/* Marks */}
-            <Btn icon={<Bold size={14} />} active={editor.isActive('bold')} title="Bold (⌘B)"
-              onClick={() => editor.chain().focus().toggleBold().run()} />
-            <Btn icon={<Italic size={14} />} active={editor.isActive('italic')} title="Italic (⌘I)"
-              onClick={() => editor.chain().focus().toggleItalic().run()} />
-            <Btn icon={<Underline size={14} />} active={editor.isActive('underline')} title="Underline (⌘U)"
-              onClick={() => editor.chain().focus().toggleUnderline().run()} />
-            <Btn icon={<Strikethrough size={14} />} active={editor.isActive('strike')} title="Strikethrough"
-              onClick={() => editor.chain().focus().toggleStrike().run()} />
-            <Btn icon={<Code size={14} />} active={editor.isActive('code')} title="Inline code"
-              onClick={() => editor.chain().focus().toggleCode().run()} />
-            <Btn icon={<Highlighter size={14} />} active={editor.isActive('highlight')} title="Highlight"
-              onClick={() => editor.chain().focus().toggleHighlight().run()} />
-            <Btn icon={<Link size={14} />} active={editor.isActive('link')} title="Link"
-              onClick={handleLink} />
+              <ToolBtn
+                icon={<Bold size={14} />}
+                active={editor.isActive("bold")}
+                title="Bold (⌘B)"
+                onClick={() => editor.chain().focus().toggleBold().run()}
+              />
+              <ToolBtn
+                icon={<Italic size={14} />}
+                active={editor.isActive("italic")}
+                title="Italic (⌘I)"
+                onClick={() => editor.chain().focus().toggleItalic().run()}
+              />
+              <ToolBtn
+                icon={<Underline size={14} />}
+                active={editor.isActive("underline")}
+                title="Underline (⌘U)"
+                onClick={() => editor.chain().focus().toggleUnderline().run()}
+              />
+              <ToolBtn
+                icon={<Strikethrough size={14} />}
+                active={editor.isActive("strike")}
+                title="Strikethrough"
+                onClick={() => editor.chain().focus().toggleStrike().run()}
+              />
+              <ToolBtn
+                icon={<Code size={14} />}
+                active={editor.isActive("code")}
+                title="Inline code"
+                onClick={() => editor.chain().focus().toggleCode().run()}
+              />
+              <ToolBtn
+                icon={<Highlighter size={14} />}
+                active={editor.isActive("highlight")}
+                title="Highlight"
+                onClick={() => editor.chain().focus().toggleHighlight().run()}
+              />
+              <ToolBtn
+                icon={<Link size={14} />}
+                active={editor.isActive("link")}
+                title="Link"
+                onClick={handleLink}
+              />
 
-            <div className={styles.sep} />
+              <Sep />
 
-            {/* Extras */}
-            <Btn icon={<Eraser size={14} />} title="Clear formatting"
-              onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()} />
-            <Btn icon={<MessageSquare size={14} />} title="Comment (coming soon)" onClick={() => {}} />
-            <Btn
-              icon={<Sparkles size={14} />}
-              title="AI actions"
-              onClick={() => setActiveSection('ai')}
-              className={styles.aiBtn}
-            />
-          </div>
-        )}
+              <ToolBtn
+                icon={<Eraser size={14} />}
+                title="Clear formatting"
+                onClick={() =>
+                  editor.chain().focus().clearNodes().unsetAllMarks().run()
+                }
+              />
+              <ToolBtn
+                icon={<MessageSquare size={14} />}
+                title="Comment (coming soon)"
+                onClick={() => {}}
+              />
+              <ToolBtn
+                icon={<Sparkles size={14} />}
+                title="AI actions"
+                onClick={() => setActiveSection("ai")}
+                accent
+              />
+            </motion.div>
+          )}
 
-        {activeSection === 'turnInto' && (
-          <div className={styles.turnIntoPanel}>
-            <div className={styles.panelHeader}>
-              <button className={styles.backBtn} onClick={() => setActiveSection('main')}>← Turn into</button>
-            </div>
-            <TurnIntoItem label="Text" onClick={() => { editor.chain().focus().setParagraph().run(); setActiveSection('main'); }} active={editor.isActive('paragraph')} />
-            <TurnIntoItem label="Heading 1" onClick={() => { editor.chain().focus().toggleHeading({ level: 1 }).run(); setActiveSection('main'); }} active={editor.isActive('heading', { level: 1 })} />
-            <TurnIntoItem label="Heading 2" onClick={() => { editor.chain().focus().toggleHeading({ level: 2 }).run(); setActiveSection('main'); }} active={editor.isActive('heading', { level: 2 })} />
-            <TurnIntoItem label="Heading 3" onClick={() => { editor.chain().focus().toggleHeading({ level: 3 }).run(); setActiveSection('main'); }} active={editor.isActive('heading', { level: 3 })} />
-            <TurnIntoItem label="Bullet list" onClick={() => { editor.chain().focus().toggleBulletList().run(); setActiveSection('main'); }} active={editor.isActive('bulletList')} />
-            <TurnIntoItem label="Numbered list" onClick={() => { editor.chain().focus().toggleOrderedList().run(); setActiveSection('main'); }} active={editor.isActive('orderedList')} />
-            <TurnIntoItem label="Task list" onClick={() => { editor.chain().focus().toggleTaskList().run(); setActiveSection('main'); }} active={editor.isActive('taskList')} />
-            <TurnIntoItem label="Quote" onClick={() => { editor.chain().focus().toggleBlockquote().run(); setActiveSection('main'); }} active={editor.isActive('blockquote')} />
-            <TurnIntoItem label="Code block" onClick={() => { editor.chain().focus().toggleCodeBlock().run(); setActiveSection('main'); }} active={editor.isActive('codeBlock')} />
-          </div>
-        )}
+          {activeSection === "turnInto" && (
+            <motion.div
+              key="turnInto"
+              initial={{ opacity: 0, x: 8 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -8 }}
+              transition={{ duration: 0.12 }}
+              className="flex flex-col w-48 py-1"
+            >
+              <button
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium
+                           text-[var(--color-text-tertiary)]
+                           hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setActiveSection("main");
+                }}
+              >
+                <ChevronLeft size={12} />
+                Turn into
+              </button>
+              <div className="h-px bg-[var(--color-border)] my-0.5 mx-2" />
 
-        {activeSection === 'ai' && (
-          <div className={styles.aiPanel}>
-            <div className={styles.panelHeader}>
-              <button className={styles.backBtn} onClick={() => setActiveSection('main')}>← AI actions</button>
-            </div>
-            <AiItem icon="✨" label="Improve writing" onClick={() => setActiveSection('main')} />
-            <AiItem icon="🔍" label="Proofread" onClick={() => setActiveSection('main')} />
-            <AiItem icon="💡" label="Explain" onClick={() => setActiveSection('main')} />
-            <AiItem icon="📋" label="Summarize" onClick={() => setActiveSection('main')} />
-            <AiItem icon="🔄" label="Reformat" onClick={() => setActiveSection('main')} />
-            <AiItem icon="✂️" label="Make shorter" onClick={() => setActiveSection('main')} />
-            <AiItem icon="📝" label="Make longer" onClick={() => setActiveSection('main')} />
-            <AiItem icon="🌐" label="Translate…" onClick={() => setActiveSection('main')} />
-          </div>
-        )}
+              <TurnItem
+                icon={<Type size={14} />}
+                label="Text"
+                active={editor.isActive("paragraph")}
+                onClick={() => {
+                  editor.chain().focus().setParagraph().run();
+                  setActiveSection("main");
+                }}
+              />
+              <TurnItem
+                icon={<Heading1 size={14} />}
+                label="Heading 1"
+                active={editor.isActive("heading", { level: 1 })}
+                onClick={() => {
+                  editor.chain().focus().toggleHeading({ level: 1 }).run();
+                  setActiveSection("main");
+                }}
+              />
+              <TurnItem
+                icon={<Heading2 size={14} />}
+                label="Heading 2"
+                active={editor.isActive("heading", { level: 2 })}
+                onClick={() => {
+                  editor.chain().focus().toggleHeading({ level: 2 }).run();
+                  setActiveSection("main");
+                }}
+              />
+              <TurnItem
+                icon={<Heading3 size={14} />}
+                label="Heading 3"
+                active={editor.isActive("heading", { level: 3 })}
+                onClick={() => {
+                  editor.chain().focus().toggleHeading({ level: 3 }).run();
+                  setActiveSection("main");
+                }}
+              />
+              <TurnItem
+                icon={<List size={14} />}
+                label="Bullet list"
+                active={editor.isActive("bulletList")}
+                onClick={() => {
+                  editor.chain().focus().toggleBulletList().run();
+                  setActiveSection("main");
+                }}
+              />
+              <TurnItem
+                icon={<ListOrdered size={14} />}
+                label="Numbered list"
+                active={editor.isActive("orderedList")}
+                onClick={() => {
+                  editor.chain().focus().toggleOrderedList().run();
+                  setActiveSection("main");
+                }}
+              />
+              <TurnItem
+                icon={<CheckSquare size={14} />}
+                label="Task list"
+                active={editor.isActive("taskList")}
+                onClick={() => {
+                  editor.chain().focus().toggleTaskList().run();
+                  setActiveSection("main");
+                }}
+              />
+              <TurnItem
+                icon={<Quote size={14} />}
+                label="Quote"
+                active={editor.isActive("blockquote")}
+                onClick={() => {
+                  editor.chain().focus().toggleBlockquote().run();
+                  setActiveSection("main");
+                }}
+              />
+              <TurnItem
+                icon={<CodeXml size={14} />}
+                label="Code block"
+                active={editor.isActive("codeBlock")}
+                onClick={() => {
+                  editor.chain().focus().toggleCodeBlock().run();
+                  setActiveSection("main");
+                }}
+              />
+            </motion.div>
+          )}
+
+          {activeSection === "ai" && (
+            <motion.div
+              key="ai"
+              initial={{ opacity: 0, x: 8 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -8 }}
+              transition={{ duration: 0.12 }}
+              className="flex flex-col w-52 py-1"
+            >
+              <button
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium
+                           text-[var(--color-text-tertiary)]
+                           hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setActiveSection("main");
+                }}
+              >
+                <ChevronLeft size={12} />
+                AI actions
+              </button>
+              <div className="h-px bg-[var(--color-border)] my-0.5 mx-2" />
+
+              <AiItem icon="✨" label="Improve writing" onClick={() => setActiveSection("main")} />
+              <AiItem icon="🔍" label="Proofread" onClick={() => setActiveSection("main")} />
+              <AiItem icon="💡" label="Explain" onClick={() => setActiveSection("main")} />
+              <AiItem icon="📋" label="Summarize" onClick={() => setActiveSection("main")} />
+              <AiItem icon="🔄" label="Reformat" onClick={() => setActiveSection("main")} />
+              <AiItem icon="✂️" label="Make shorter" onClick={() => setActiveSection("main")} />
+              <AiItem icon="📝" label="Make longer" onClick={() => setActiveSection("main")} />
+              <AiItem icon="🌐" label="Translate..." onClick={() => setActiveSection("main")} />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </BubbleMenu>
   );
 }
 
-// ── Sub-components ────────────────────────────────────────────────
+// ── Sub-components ────────────────────────────────────────────
 
-function Btn({
+function Sep() {
+  return <div className="w-px h-4 bg-[var(--color-border)] mx-0.5" />;
+}
+
+function ToolBtn({
   icon,
   onClick,
   active = false,
   title,
-  className = '',
+  accent = false,
 }: {
   icon: React.ReactNode;
   onClick: () => void;
   active?: boolean;
   title: string;
-  className?: string;
+  accent?: boolean;
 }) {
   return (
     <button
-      className={`${styles.btn} ${active ? styles.active : ''} ${className}`}
-      onMouseDown={(e) => { e.preventDefault(); onClick(); }}
+      className={cn(
+        "flex items-center justify-center rounded-md p-1.5",
+        "transition-colors duration-75 cursor-pointer",
+        active
+          ? "bg-[var(--color-accent-muted)] text-[var(--color-accent)]"
+          : accent
+            ? "text-[var(--color-accent)] hover:bg-[var(--color-accent-muted)]"
+            : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
+      )}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        onClick();
+      }}
       title={title}
       type="button"
     >
@@ -193,35 +366,63 @@ function Btn({
   );
 }
 
-function TurnIntoItem({
+function TurnItem({
+  icon,
   label,
   onClick,
   active,
 }: {
+  icon: React.ReactNode;
   label: string;
   onClick: () => void;
   active: boolean;
 }) {
   return (
     <button
-      className={`${styles.turnIntoItem} ${active ? styles.active : ''}`}
-      onMouseDown={(e) => { e.preventDefault(); onClick(); }}
+      className={cn(
+        "flex items-center gap-2 px-3 py-1.5 text-sm cursor-pointer",
+        "transition-colors duration-75",
+        active
+          ? "bg-[var(--color-accent-muted)] text-[var(--color-accent)]"
+          : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
+      )}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        onClick();
+      }}
       type="button"
     >
-      {active && <span className={styles.checkmark}>✓</span>}
-      {label}
+      <span className="shrink-0">{icon}</span>
+      <span>{label}</span>
+      {active && (
+        <span className="ml-auto text-[var(--color-accent)] text-xs">✓</span>
+      )}
     </button>
   );
 }
 
-function AiItem({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
+function AiItem({
+  icon,
+  label,
+  onClick,
+}: {
+  icon: string;
+  label: string;
+  onClick: () => void;
+}) {
   return (
     <button
-      className={styles.aiItem}
-      onMouseDown={(e) => { e.preventDefault(); onClick(); }}
+      className="flex items-center gap-2.5 px-3 py-1.5 text-sm
+                 text-[var(--color-text-secondary)]
+                 hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]
+                 transition-colors duration-75 cursor-pointer"
+      onMouseDown={(e) => {
+        e.preventDefault();
+        onClick();
+      }}
       type="button"
     >
-      <span className={styles.aiIcon}>{icon}</span>
+      <span className="text-base">{icon}</span>
       <span>{label}</span>
     </button>
   );
