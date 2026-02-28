@@ -26,6 +26,13 @@ import {
   CodeXml,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  TooltipProvider,
+} from "@/components/ui/tooltip";
+import { Kbd } from "@/components/ui/kbd";
 
 interface FloatingToolbarProps {
   editor: Editor;
@@ -66,6 +73,7 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
   };
 
   return (
+    <TooltipProvider delayDuration={200}>
     <BubbleMenu
       editor={editor}
     >
@@ -105,19 +113,22 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
               <ToolBtn
                 icon={<Bold size={14} />}
                 active={editor.isActive("bold")}
-                title="Bold (⌘B)"
+                title="Bold"
+                shortcut="⌘B"
                 onClick={() => editor.chain().focus().toggleBold().run()}
               />
               <ToolBtn
                 icon={<Italic size={14} />}
                 active={editor.isActive("italic")}
-                title="Italic (⌘I)"
+                title="Italic"
+                shortcut="⌘I"
                 onClick={() => editor.chain().focus().toggleItalic().run()}
               />
               <ToolBtn
                 icon={<Underline size={14} />}
                 active={editor.isActive("underline")}
-                title="Underline (⌘U)"
+                title="Underline"
+                shortcut="⌘U"
                 onClick={() => editor.chain().focus().toggleUnderline().run()}
               />
               <ToolBtn
@@ -311,6 +322,7 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
         </AnimatePresence>
       </div>
     </BubbleMenu>
+    </TooltipProvider>
   );
 }
 
@@ -325,34 +337,43 @@ function ToolBtn({
   onClick,
   active = false,
   title,
+  shortcut,
   accent = false,
 }: {
   icon: React.ReactNode;
   onClick: () => void;
   active?: boolean;
   title: string;
+  shortcut?: string;
   accent?: boolean;
 }) {
   return (
-    <button
-      className={cn(
-        "flex items-center justify-center rounded-md p-1.5",
-        "transition-colors duration-75 cursor-pointer",
-        active
-          ? "bg-[var(--color-accent-muted)] text-[var(--color-accent)]"
-          : accent
-            ? "text-[var(--color-accent)] hover:bg-[var(--color-accent-muted)]"
-            : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
-      )}
-      onMouseDown={(e) => {
-        e.preventDefault();
-        onClick();
-      }}
-      title={title}
-      type="button"
-    >
-      {icon}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          className={cn(
+            "flex items-center justify-center rounded-md p-1.5",
+            "transition-colors duration-75 cursor-pointer",
+            active
+              ? "bg-[var(--color-accent-muted)] text-[var(--color-accent)]"
+              : accent
+                ? "text-[var(--color-accent)] hover:bg-[var(--color-accent-muted)]"
+                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]"
+          )}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onClick();
+          }}
+          type="button"
+        >
+          {icon}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="flex items-center gap-1.5">
+        <span>{title}</span>
+        {shortcut && <Kbd>{shortcut}</Kbd>}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
