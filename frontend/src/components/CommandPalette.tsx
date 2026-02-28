@@ -6,10 +6,7 @@ import {
   Plus,
   Search,
   Settings,
-  Moon,
   Keyboard,
-  Trash2,
-  ArrowRight,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
@@ -19,7 +16,6 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const workspaces = useWorkspaceStore((s) => s.workspaces);
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const pages = useBlockStore((s) => s.pages);
   const { createBlock, openPage } = useBlockStore();

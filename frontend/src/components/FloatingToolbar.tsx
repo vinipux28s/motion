@@ -1,5 +1,5 @@
-import { useCallback, useState, useRef, useEffect } from "react";
-import { BubbleMenu } from "@tiptap/react";
+import { useCallback, useState, useEffect } from "react";
+import { BubbleMenu } from "@tiptap/react/menus";
 import type { Editor } from "@tiptap/react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -68,16 +68,6 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
   return (
     <BubbleMenu
       editor={editor}
-      tippyOptions={{
-        duration: 150,
-        placement: "top-start",
-        offset: [0, 8],
-        animation: "shift-away",
-        maxWidth: "none",
-        onHide() {
-          setActiveSection("main");
-        },
-      }}
     >
       <div
         className="flex flex-col rounded-xl border border-[var(--color-border)]

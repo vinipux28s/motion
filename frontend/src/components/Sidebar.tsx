@@ -6,9 +6,6 @@ import {
   FileText,
   Settings,
   Trash2,
-  ChevronRight,
-  Hash,
-  Command,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
@@ -20,7 +17,6 @@ export function Sidebar() {
     workspaces,
     activeWorkspaceId,
     loadWorkspaces,
-    createWorkspace,
     setActiveWorkspace,
   } = useWorkspaceStore();
   const {
