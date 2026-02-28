@@ -1,0 +1,163 @@
+/* ── Floating selection toolbar (bubble menu) ────────────────── */
+
+.menu {
+  background: #1c1c1e;
+  border: 1px solid #3a3a3a;
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  min-width: 0;
+  user-select: none;
+  backdrop-filter: blur(12px);
+}
+
+/* ── Main row ────────────────────────────────────────────────── */
+
+.mainRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 6px;
+  flex-wrap: nowrap;
+}
+
+.sep {
+  width: 1px;
+  height: 18px;
+  background: #3a3a3a;
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+/* ── Buttons ─────────────────────────────────────────────────── */
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: #b0b0b0;
+  transition: background 0.1s, color 0.1s;
+  flex-shrink: 0;
+}
+
+.btn:hover {
+  background: #2e2e30;
+  color: #ffffff;
+}
+
+.btn.active {
+  color: #5e9eff;
+  background: rgba(94, 158, 255, 0.12);
+}
+
+/* Turn into button */
+.turnIntoBtn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  height: 28px;
+  border-radius: 6px;
+  color: #b0b0b0;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.1s, color 0.1s;
+  flex-shrink: 0;
+}
+
+.turnIntoBtn:hover {
+  background: #2e2e30;
+  color: #ffffff;
+}
+
+/* AI button with special styling */
+.aiBtn {
+  color: #a78bfa !important;
+}
+
+.aiBtn:hover {
+  background: rgba(167, 139, 250, 0.12) !important;
+}
+
+/* ── Turn into panel ─────────────────────────────────────────── */
+
+.turnIntoPanel,
+.aiPanel {
+  padding: 4px;
+  min-width: 200px;
+}
+
+.panelHeader {
+  padding: 4px 6px 8px;
+  border-bottom: 1px solid #2e2e30;
+  margin-bottom: 4px;
+}
+
+.backBtn {
+  font-size: 11px;
+  color: #6b6b6b;
+  transition: color 0.1s;
+}
+
+.backBtn:hover {
+  color: #b0b0b0;
+}
+
+.turnIntoItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #b0b0b0;
+  text-align: left;
+  transition: background 0.1s, color 0.1s;
+}
+
+.turnIntoItem:hover {
+  background: #2e2e30;
+  color: #ffffff;
+}
+
+.turnIntoItem.active {
+  color: #5e9eff;
+}
+
+.checkmark {
+  font-size: 11px;
+  color: #5e9eff;
+  width: 14px;
+  flex-shrink: 0;
+}
+
+/* ── AI panel ────────────────────────────────────────────────── */
+
+.aiItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #b0b0b0;
+  text-align: left;
+  transition: background 0.1s, color 0.1s;
+}
+
+.aiItem:hover {
+  background: rgba(167, 139, 250, 0.12);
+  color: #ffffff;
+}
+
+.aiIcon {
+  font-size: 14px;
+  width: 18px;
+  text-align: center;
+}

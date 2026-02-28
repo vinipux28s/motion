@@ -1,26 +1,71 @@
-/* ── TipTap Editor Styles ─────────────────────────────────────── */
+/* â”€â”€ Editor layout â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-.tiptap-editor {
-  flex: 1;
+.editor-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.editor-title-area {
+  padding: 40px var(--space-xl) var(--space-lg);
   max-width: var(--content-max-width);
   margin: 0 auto;
-  padding: var(--space-lg) var(--space-xl);
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.editor-title-input {
+  width: 100%;
+  font-size: 2.2rem;
+  font-weight: 700;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  padding: 0;
+  line-height: 1.2;
+  caret-color: var(--accent);
+}
+
+.editor-title-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.editor-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* â”€â”€ TipTap host â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
+/* Remove ALL outlines/borders from the editor and its container */
+.tiptap-editor,
+.tiptap-editor *,
+.tiptap-editor .ProseMirror,
+.tiptap-editor .ProseMirror-focused,
+[contenteditable="true"],
+[contenteditable="true"]:focus,
+[contenteditable="true"]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.tiptap-editor {
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: 0 var(--space-xl) var(--space-xl);
 }
 
 .tiptap-editor .ProseMirror {
-  outline: none;
   min-height: 300px;
+  caret-color: var(--accent);
 }
 
-/* ── Placeholder ─────────────────────────────────────────────── */
-.tiptap-editor .ProseMirror p.is-editor-empty:first-child::before {
-  content: attr(data-placeholder);
-  float: left;
-  color: var(--text-tertiary);
-  pointer-events: none;
-  height: 0;
-}
+/* â”€â”€ Placeholder â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
+.tiptap-editor .ProseMirror p.is-editor-empty:first-child::before,
 .tiptap-editor .ProseMirror .is-empty::before {
   content: attr(data-placeholder);
   float: left;
@@ -29,7 +74,8 @@
   height: 0;
 }
 
-/* ── Headings ────────────────────────────────────────────────── */
+/* â”€â”€ Headings â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
 .tiptap-editor h1 {
   font-size: var(--text-2xl);
   font-weight: 700;
@@ -54,13 +100,15 @@
   margin-bottom: var(--space-xs);
 }
 
-/* ── Paragraph ───────────────────────────────────────────────── */
+/* â”€â”€ Paragraph â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
 .tiptap-editor p {
   line-height: 1.65;
   margin-bottom: 2px;
 }
 
-/* ── Blockquote ──────────────────────────────────────────────── */
+/* â”€â”€ Blockquote â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
 .tiptap-editor blockquote {
   border-left: 3px solid var(--text-tertiary);
   padding-left: var(--space-md);
@@ -68,7 +116,8 @@
   color: var(--text-secondary);
 }
 
-/* ── Code blocks ─────────────────────────────────────────────── */
+/* â”€â”€ Code blocks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
 .tiptap-editor pre {
   background: var(--bg-secondary);
   border-radius: var(--radius-md);
@@ -85,7 +134,8 @@
   padding: 0;
 }
 
-/* ── Inline code ─────────────────────────────────────────────── */
+/* â”€â”€ Inline code â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
 .tiptap-editor code {
   font-family: var(--font-mono);
   font-size: 0.9em;
@@ -95,7 +145,18 @@
   color: #e06c75;
 }
 
-/* ── Lists ───────────────────────────────────────────────────── */
+/* â”€â”€ Links â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
+.tiptap-editor a,
+.editor-link {
+  color: var(--text-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* â”€â”€ Lists â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
 .tiptap-editor ul,
 .tiptap-editor ol {
   padding-left: var(--space-lg);
@@ -110,37 +171,39 @@
   margin-bottom: 0;
 }
 
-/* ── Task list ───────────────────────────────────────────────── */
-.tiptap-editor ul[data-type='taskList'] {
+/* â”€â”€ Task list â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
+.tiptap-editor ul[data-type="taskList"] {
   list-style: none;
   padding-left: 0;
 }
 
-.tiptap-editor ul[data-type='taskList'] li {
+.tiptap-editor ul[data-type="taskList"] li {
   display: flex;
   align-items: flex-start;
   gap: var(--space-sm);
 }
 
-.tiptap-editor ul[data-type='taskList'] li > label {
+.tiptap-editor ul[data-type="taskList"] li > label {
   margin-top: 4px;
   cursor: pointer;
   user-select: none;
 }
 
-.tiptap-editor ul[data-type='taskList'] li > label input[type='checkbox'] {
+.tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"] {
   cursor: pointer;
   accent-color: var(--accent);
   width: 16px;
   height: 16px;
 }
 
-.tiptap-editor ul[data-type='taskList'] li[data-checked='true'] > div > p {
+.tiptap-editor ul[data-type="taskList"] li[data-checked="true"] > div > p {
   text-decoration: line-through;
   color: var(--text-tertiary);
 }
 
-/* ── Images ──────────────────────────────────────────────────── */
+/* â”€â”€ Images â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
 .tiptap-editor img {
   max-width: 100%;
   height: auto;
@@ -149,43 +212,33 @@
 }
 
 .tiptap-editor img.ProseMirror-selectednode {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent) !important;
 }
 
-/* ── Divider ─────────────────────────────────────────────────── */
+/* â”€â”€ Divider â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
 .tiptap-editor hr {
   border: none;
   border-top: 1px solid var(--border-color);
   margin: var(--space-lg) 0;
 }
 
-/* ── Highlight ───────────────────────────────────────────────── */
+/* â”€â”€ Highlight â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
 .tiptap-editor mark {
   background-color: rgba(255, 212, 0, 0.3);
   border-radius: 2px;
   padding: 0 2px;
 }
 
-/* ── Collaboration cursors ───────────────────────────────────── */
-.collaboration-cursor__caret {
-  position: relative;
-  border-left: 2px solid;
-  margin-left: -1px;
-  margin-right: -1px;
-  pointer-events: none;
-  word-break: normal;
+/* â”€â”€ Underline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
+.tiptap-editor u {
+  text-underline-offset: 3px;
 }
 
-.collaboration-cursor__label {
-  position: absolute;
-  top: -1.4em;
-  left: -1px;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  white-space: nowrap;
-  padding: 1px 6px;
-  border-radius: var(--radius-sm) var(--radius-sm) var(--radius-sm) 0;
-  color: white;
-  user-select: none;
-  pointer-events: none;
+/* â”€â”€ Selection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
+.tiptap-editor ::selection {
+  background-color: rgba(94, 158, 255, 0.25);
 }

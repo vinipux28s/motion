@@ -1,23 +1,26 @@
-use crate::db::{BlockRow, Database, WorkspaceRow, AssetRow, SyncQueueItem};
+use crate::db::{
+    self, AssetRow, BlockRow, SyncQueueItem, WorkspaceRow,
+};
+use sea_orm::DatabaseConnection;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::{Manager, State};
 
-/// Managed state holding our local SQLite database.
-pub struct DbState(pub Database);
+/// Managed state – Arc lets us clone cheaply into async tasks.
+pub struct DbState(pub Arc<DatabaseConnection>);
 
-// ── Error handling ──────────────────────────────────────────────
+// ── Error ────────────────────────────────────────────────────────
 
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
     #[error("Database error: {0}")]
-    Db(#[from] rusqlite::Error),
+    Db(#[from] sea_orm::DbErr),
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
     #[error("Not found")]
     NotFound,
 }
 
-// Tauri requires errors to be serializable
 impl serde::Serialize for CommandError {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -29,37 +32,41 @@ impl serde::Serialize for CommandError {
 
 type CmdResult<T> = Result<T, CommandError>;
 
-// ── Workspace commands ──────────────────────────────────────────
+// ── Workspace commands ────────────────────────────────────────────
 
 #[tauri::command]
-pub fn get_workspaces(db: State<'_, DbState>) -> CmdResult<Vec<WorkspaceRow>> {
-    Ok(db.0.get_workspaces()?)
+pub async fn get_workspaces(db: State<'_, DbState>) -> CmdResult<Vec<WorkspaceRow>> {
+    println!("[motion] get_workspaces");
+    Ok(db::get_workspaces(&db.0).await?)
 }
 
 #[tauri::command]
-pub fn create_workspace(db: State<'_, DbState>, name: String) -> CmdResult<WorkspaceRow> {
-    let id = uuid::Uuid::new_v4().to_string();
-    Ok(db.0.create_workspace(&id, &name)?)
+pub async fn create_workspace(db: State<'_, DbState>, name: String) -> CmdResult<WorkspaceRow> {
+    println!("[motion] create_workspace: {name}");
+    Ok(db::create_workspace(&db.0, &name).await?)
 }
 
-// ── Block commands ──────────────────────────────────────────────
+// ── Block commands ────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn get_blocks(
+pub async fn get_blocks(
     db: State<'_, DbState>,
     workspace_id: String,
     parent_id: Option<String>,
 ) -> CmdResult<Vec<BlockRow>> {
-    Ok(db.0.get_children(&workspace_id, parent_id.as_deref())?)
+    println!("[motion] get_blocks ws={workspace_id} parent={parent_id:?}");
+    Ok(db::get_children(&db.0, &workspace_id, parent_id.as_deref()).await?)
 }
 
 #[tauri::command]
-pub fn get_block(db: State<'_, DbState>, id: String) -> CmdResult<BlockRow> {
-    db.0.get_block(&id)?.ok_or(CommandError::NotFound)
+pub async fn get_block(db: State<'_, DbState>, id: String) -> CmdResult<BlockRow> {
+    db::get_block(&db.0, &id)
+        .await?
+        .ok_or(CommandError::NotFound)
 }
 
 #[tauri::command]
-pub fn create_block(
+pub async fn create_block(
     db: State<'_, DbState>,
     parent_id: Option<String>,
     block_type: String,
@@ -67,41 +74,56 @@ pub fn create_block(
     position: i32,
     workspace_id: String,
 ) -> CmdResult<BlockRow> {
-    let id = uuid::Uuid::new_v4().to_string();
-    Ok(db.0.create_block(&id, parent_id.as_deref(), &block_type, &properties, position, &workspace_id)?)
+    println!("[motion] create_block type={block_type} parent={parent_id:?}");
+    Ok(db::create_block(
+        &db.0,
+        parent_id.as_deref(),
+        &block_type,
+        &properties,
+        position,
+        &workspace_id,
+    )
+    .await?)
 }
 
 #[tauri::command]
-pub fn update_block(
+pub async fn update_block(
     db: State<'_, DbState>,
     id: String,
     block_type: Option<String>,
     properties: Option<String>,
     position: Option<i32>,
 ) -> CmdResult<bool> {
-    Ok(db.0.update_block(&id, block_type.as_deref(), properties.as_deref(), position)?)
+    Ok(db::update_block(
+        &db.0,
+        &id,
+        block_type.as_deref(),
+        properties.as_deref(),
+        position,
+    )
+    .await?)
 }
 
 #[tauri::command]
-pub fn delete_block(db: State<'_, DbState>, id: String) -> CmdResult<bool> {
-    Ok(db.0.delete_block(&id)?)
+pub async fn delete_block(db: State<'_, DbState>, id: String) -> CmdResult<bool> {
+    Ok(db::delete_block(&db.0, &id).await?)
 }
 
-// ── Search commands ─────────────────────────────────────────────
+// ── Search ────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn search_blocks(
+pub async fn search_blocks(
     db: State<'_, DbState>,
     workspace_id: String,
     query: String,
 ) -> CmdResult<Vec<BlockRow>> {
-    Ok(db.0.search_blocks(&workspace_id, &query)?)
+    Ok(db::search_blocks(&db.0, &workspace_id, &query).await?)
 }
 
-// ── Asset commands ──────────────────────────────────────────────
+// ── Asset commands ────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn save_asset(
+pub async fn save_asset(
     db: State<'_, DbState>,
     app_handle: tauri::AppHandle,
     block_id: Option<String>,
@@ -110,9 +132,6 @@ pub fn save_asset(
     content_type: String,
     data: Vec<u8>,
 ) -> CmdResult<AssetRow> {
-    let id = uuid::Uuid::new_v4().to_string();
-
-    // Save file to local app data
     let app_data = app_handle
         .path()
         .app_data_dir()
@@ -120,31 +139,27 @@ pub fn save_asset(
     let assets_dir = app_data.join("assets").join(&workspace_id);
     std::fs::create_dir_all(&assets_dir)?;
 
-    let ext = file_name
-        .rsplit('.')
-        .next()
-        .unwrap_or("bin");
-    let local_filename = format!("{}.{}", id, ext);
+    let ext = file_name.rsplit('.').next().unwrap_or("bin");
+    let asset_id = uuid::Uuid::new_v4().to_string();
+    let local_filename = format!("{}.{}", asset_id, ext);
     let local_path = assets_dir.join(&local_filename);
 
     std::fs::write(&local_path, &data)?;
 
-    let asset = db.0.create_asset(
-        &id,
+    Ok(db::create_asset(
+        &db.0,
         block_id.as_deref(),
         &workspace_id,
         &file_name,
         &content_type,
         data.len() as i64,
         local_path.to_str().unwrap_or(""),
-    )?;
-
-    Ok(asset)
+    )
+    .await?)
 }
 
 #[tauri::command]
-pub fn get_asset_path(
-    _db: State<'_, DbState>,
+pub async fn get_asset_path(
     app_handle: tauri::AppHandle,
     workspace_id: String,
     asset_id: String,
@@ -166,14 +181,14 @@ pub fn get_asset_path(
     }
 }
 
-// ── Sync commands ───────────────────────────────────────────────
+// ── Sync commands ─────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn get_pending_syncs(db: State<'_, DbState>) -> CmdResult<Vec<SyncQueueItem>> {
-    Ok(db.0.get_pending_syncs()?)
+pub async fn get_pending_syncs(db: State<'_, DbState>) -> CmdResult<Vec<SyncQueueItem>> {
+    Ok(db::get_pending_syncs(&db.0).await?)
 }
 
 #[tauri::command]
-pub fn mark_synced(db: State<'_, DbState>, ids: Vec<i64>) -> CmdResult<()> {
-    Ok(db.0.mark_synced(&ids)?)
+pub async fn mark_synced(db: State<'_, DbState>, ids: Vec<i64>) -> CmdResult<()> {
+    Ok(db::mark_synced(&db.0, &ids).await?)
 }

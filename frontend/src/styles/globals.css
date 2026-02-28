@@ -92,9 +92,15 @@ body,
 }
 
 /* ── Focus ring ────────────────────────────────────────────── */
-:focus-visible {
+:focus-visible:not([contenteditable]) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+[contenteditable]:focus,
+[contenteditable]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 button {
