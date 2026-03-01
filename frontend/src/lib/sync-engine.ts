@@ -14,7 +14,7 @@ import * as bridge from './tauri-bridge';
 
 // ── Types ───────────────────────────────────────────────────────
 
-export type SyncStatus = 'offline' | 'connecting' | 'online' | 'error';
+export type SyncStatus = 'local' | 'offline' | 'connecting' | 'online' | 'error';
 
 type StatusListener = (status: SyncStatus) => void;
 
@@ -26,8 +26,11 @@ const providers = new Map<string, WebsocketProvider>();
 const updateHandlers = new Map<string, (update: Uint8Array, origin: unknown) => void>();
 
 /** Global connectivity status */
-let currentStatus: SyncStatus = 'offline';
+let currentStatus: SyncStatus = 'local';
 const statusListeners = new Set<StatusListener>();
+
+/** Whether a remote server URL has been configured */
+let remoteEnabled = false;
 
 /** Debounce timer for local state persistence */
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -125,6 +128,7 @@ export async function connectToRemote(
     return () => disconnectFromRemote(pageId);
   }
 
+  remoteEnabled = true;
   setStatus('connecting');
 
   const provider = new WebsocketProvider(wsUrl, `page:${pageId}`, doc, {
@@ -162,7 +166,7 @@ export function disconnectFromRemote(pageId: string): void {
   }
   // Update status based on remaining providers
   if (providers.size === 0) {
-    setStatus('offline');
+    setStatus(remoteEnabled ? 'offline' : 'local');
   }
 }
 
@@ -256,5 +260,5 @@ export async function destroyAll(): Promise<void> {
   docs.clear();
   updateHandlers.clear();
 
-  setStatus('offline');
+  setStatus('local');
 }

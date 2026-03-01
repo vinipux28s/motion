@@ -12,6 +12,7 @@ import { Wifi, WifiOff, Loader2, Plus,
   Archive,
   ChevronRight,
   FilePlus,
+  HardDrive,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
@@ -50,7 +51,7 @@ function useSyncStatus(): SyncStatus {
   return useSyncExternalStore(
     onSyncStatusChange,
     getSyncStatus,
-    () => 'offline' as SyncStatus,
+    () => 'local' as SyncStatus,
   );
 }
 
@@ -286,10 +287,11 @@ function PageTreeItem({
 
 // ── Sync Status Indicator ──────────────────────────────────────
 
-const SYNC_STATUS_CONFIG: Record<SyncStatus, { label: string; color: string; icon: 'wifi' | 'wifi-off' | 'loader' }> = {
+const SYNC_STATUS_CONFIG: Record<SyncStatus, { label: string; color: string; icon: 'wifi' | 'wifi-off' | 'loader' | 'save' }> = {
+  local: { label: 'Saved locally', color: 'text-emerald-400', icon: 'save' },
   online: { label: 'Synced', color: 'text-emerald-400', icon: 'wifi' },
   connecting: { label: 'Connecting...', color: 'text-amber-400', icon: 'loader' },
-  offline: { label: 'Offline — changes saved locally', color: 'text-[var(--color-text-muted)]', icon: 'wifi-off' },
+  offline: { label: 'Offline — changes saved locally', color: 'text-amber-400', icon: 'wifi-off' },
   error: { label: 'Sync error', color: 'text-red-400', icon: 'wifi-off' },
 };
 
@@ -301,6 +303,7 @@ function SyncIndicator() {
     <Tooltip>
       <TooltipTrigger asChild>
         <div className={cn("flex items-center gap-2 px-2 py-1 text-xs rounded-md", cfg.color)}>
+          {cfg.icon === 'save' && <HardDrive size={12} />}
           {cfg.icon === 'wifi' && <Wifi size={12} />}
           {cfg.icon === 'wifi-off' && <WifiOff size={12} />}
           {cfg.icon === 'loader' && <Loader2 size={12} className="animate-spin" />}
@@ -308,6 +311,7 @@ function SyncIndicator() {
         </div>
       </TooltipTrigger>
       <TooltipContent side="right">
+        {status === 'local' && 'Changes are saved locally to your device'}
         {status === 'online' && 'All changes synced to server'}
         {status === 'connecting' && 'Establishing connection to server...'}
         {status === 'offline' && 'Working offline — changes will sync when back online'}
