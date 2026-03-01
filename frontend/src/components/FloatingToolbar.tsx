@@ -25,6 +25,7 @@ import {
   ChevronLeft,
   CodeXml,
   Palette,
+  Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -34,18 +35,22 @@ import {
   TooltipProvider,
 } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
+import { callGroq, TRANSLATE_LANGUAGES, type AiAction } from "@/lib/ai-service";
+import { useAiStore } from "@/stores/ai-store";
 
 interface FloatingToolbarProps {
   editor: Editor;
 }
 
-type Section = "main" | "turnInto" | "ai" | "color";
+type Section = "main" | "turnInto" | "ai" | "color" | "translate";
 
 export function FloatingToolbar({ editor }: FloatingToolbarProps) {
   const [activeSection, setActiveSection] = useState<Section>("main");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   useEffect(() => {
-    const reset = () => setActiveSection("main");
+    const reset = () => { setActiveSection("main"); setAiError(null); };
     editor.on("selectionUpdate", reset);
     editor.on("blur", reset);
     return () => {
@@ -53,6 +58,42 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
       editor.off("blur", reset);
     };
   }, [editor]);
+
+  const handleAiAction = useCallback(
+    async (action: AiAction, language?: string) => {
+      const { apiKey, model } = useAiStore.getState();
+      const { from, to } = editor.state.selection;
+      const selectedText = editor.state.doc.textBetween(from, to, "\n");
+
+      if (!selectedText.trim()) {
+        setAiError("Select some text first.");
+        return;
+      }
+
+      setAiLoading(true);
+      setAiError(null);
+
+      const result = await callGroq(apiKey, { action, text: selectedText, language }, model);
+
+      setAiLoading(false);
+
+      if (!result.ok) {
+        setAiError(result.error);
+        return;
+      }
+
+      // Replace selected text with AI result
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from, to })
+        .insertContentAt(from, result.text)
+        .run();
+
+      setActiveSection("main");
+    },
+    [editor],
+  );
 
   const handleLink = useCallback(() => {
     const url = window.prompt("URL:");
@@ -308,6 +349,7 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
                 onMouseDown={(e) => {
                   e.preventDefault();
                   setActiveSection("main");
+                  setAiError(null);
                 }}
               >
                 <ChevronLeft size={12} />
@@ -315,14 +357,79 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
               </button>
               <div className="h-px bg-[var(--color-border)] my-0.5 mx-2" />
 
-              <AiItem icon="✨" label="Improve writing" onClick={() => setActiveSection("main")} />
-              <AiItem icon="🔍" label="Proofread" onClick={() => setActiveSection("main")} />
-              <AiItem icon="💡" label="Explain" onClick={() => setActiveSection("main")} />
-              <AiItem icon="📋" label="Summarize" onClick={() => setActiveSection("main")} />
-              <AiItem icon="🔄" label="Reformat" onClick={() => setActiveSection("main")} />
-              <AiItem icon="✂️" label="Make shorter" onClick={() => setActiveSection("main")} />
-              <AiItem icon="📝" label="Make longer" onClick={() => setActiveSection("main")} />
-              <AiItem icon="🌐" label="Translate..." onClick={() => setActiveSection("main")} />
+              {aiLoading ? (
+                <div className="flex items-center justify-center gap-2 py-6 text-xs text-[var(--color-text-tertiary)]">
+                  <Loader2 size={14} className="animate-spin" />
+                  Processing...
+                </div>
+              ) : (
+                <>
+                  {aiError && (
+                    <div className="mx-2 mb-1 rounded-md bg-red-500/10 border border-red-500/20 px-2.5 py-1.5 text-[10px] text-red-400">
+                      {aiError}
+                    </div>
+                  )}
+                  <AiItem icon="✨" label="Improve writing" onClick={() => handleAiAction("improve")} />
+                  <AiItem icon="🔍" label="Proofread" onClick={() => handleAiAction("proofread")} />
+                  <AiItem icon="💡" label="Explain" onClick={() => handleAiAction("explain")} />
+                  <AiItem icon="📋" label="Summarize" onClick={() => handleAiAction("summarize")} />
+                  <AiItem icon="🔄" label="Reformat" onClick={() => handleAiAction("reformat")} />
+                  <AiItem icon="✂️" label="Make shorter" onClick={() => handleAiAction("shorter")} />
+                  <AiItem icon="📝" label="Make longer" onClick={() => handleAiAction("longer")} />
+                  <AiItem
+                    icon="🌐"
+                    label="Translate…"
+                    onClick={() => setActiveSection("translate")}
+                  />
+                </>
+              )}
+            </motion.div>
+          )}
+
+          {activeSection === "translate" && (
+            <motion.div
+              key="translate"
+              initial={{ opacity: 0, x: 8 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -8 }}
+              transition={{ duration: 0.12 }}
+              className="flex flex-col w-48 py-1 max-h-72 overflow-y-auto"
+            >
+              <button
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium
+                           text-[var(--color-text-tertiary)]
+                           hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setActiveSection("ai");
+                }}
+              >
+                <ChevronLeft size={12} />
+                Translate to
+              </button>
+              <div className="h-px bg-[var(--color-border)] my-0.5 mx-2" />
+
+              {aiLoading ? (
+                <div className="flex items-center justify-center gap-2 py-6 text-xs text-[var(--color-text-tertiary)]">
+                  <Loader2 size={14} className="animate-spin" />
+                  Translating...
+                </div>
+              ) : (
+                TRANSLATE_LANGUAGES.map((lang) => (
+                  <button
+                    key={lang}
+                    className="flex items-center gap-2 px-3 py-1.5 text-sm text-[var(--color-text-secondary)]
+                               hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]
+                               transition-colors duration-75 cursor-pointer"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleAiAction("translate", lang);
+                    }}
+                  >
+                    {lang}
+                  </button>
+                ))
+              )}
             </motion.div>
           )}
 
