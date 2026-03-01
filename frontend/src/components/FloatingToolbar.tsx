@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import type { Editor } from "@tiptap/react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronLeft,
   CodeXml,
+  Palette,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -38,7 +39,7 @@ interface FloatingToolbarProps {
   editor: Editor;
 }
 
-type Section = "main" | "turnInto" | "ai";
+type Section = "main" | "turnInto" | "ai" | "color";
 
 export function FloatingToolbar({ editor }: FloatingToolbarProps) {
   const [activeSection, setActiveSection] = useState<Section>("main");
@@ -148,6 +149,11 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
                 active={editor.isActive("highlight")}
                 title="Highlight"
                 onClick={() => editor.chain().focus().toggleHighlight().run()}
+              />
+              <ToolBtn
+                icon={<Palette size={14} />}
+                title="Text color"
+                onClick={() => setActiveSection("color")}
               />
               <ToolBtn
                 icon={<Link size={14} />}
@@ -319,10 +325,179 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
               <AiItem icon="🌐" label="Translate..." onClick={() => setActiveSection("main")} />
             </motion.div>
           )}
+
+          {activeSection === "color" && (
+            <ColorSection editor={editor} onBack={() => setActiveSection("main")} />
+          )}
         </AnimatePresence>
       </div>
     </BubbleMenu>
     </TooltipProvider>
+  );
+}
+
+// ── Color Section ─────────────────────────────────────────────
+
+const TEXT_COLORS = [
+  { name: "Default", value: "" },
+  { name: "Gray", value: "#71717a" },
+  { name: "Brown", value: "#a8763e" },
+  { name: "Orange", value: "#f97316" },
+  { name: "Yellow", value: "#eab308" },
+  { name: "Green", value: "#22c55e" },
+  { name: "Blue", value: "#3b82f6" },
+  { name: "Purple", value: "#a855f7" },
+  { name: "Pink", value: "#ec4899" },
+  { name: "Red", value: "#ef4444" },
+];
+
+const BG_COLORS = [
+  { name: "Default", value: "" },
+  { name: "Gray", value: "rgba(113,113,122,0.15)" },
+  { name: "Brown", value: "rgba(168,118,62,0.15)" },
+  { name: "Orange", value: "rgba(249,115,22,0.15)" },
+  { name: "Yellow", value: "rgba(234,179,8,0.2)" },
+  { name: "Green", value: "rgba(34,197,94,0.15)" },
+  { name: "Blue", value: "rgba(59,130,246,0.15)" },
+  { name: "Purple", value: "rgba(168,85,247,0.15)" },
+  { name: "Pink", value: "rgba(236,72,153,0.15)" },
+  { name: "Red", value: "rgba(239,68,68,0.15)" },
+];
+
+function ColorSection({ editor, onBack }: { editor: Editor; onBack: () => void }) {
+  const customColorRef = useRef<HTMLInputElement>(null);
+  const customBgRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <motion.div
+      key="color"
+      initial={{ opacity: 0, x: 8 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -8 }}
+      transition={{ duration: 0.12 }}
+      className="flex flex-col w-56 py-1"
+    >
+      <button
+        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium
+                   text-[var(--color-text-tertiary)]
+                   hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          onBack();
+        }}
+      >
+        <ChevronLeft size={12} />
+        Colors
+      </button>
+      <div className="h-px bg-[var(--color-border)] my-0.5 mx-2" />
+
+      {/* Text color */}
+      <div className="px-3 pt-1.5 pb-1">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+          Text color
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1 px-3 pb-2">
+        {TEXT_COLORS.map((c) => (
+          <button
+            key={c.name}
+            className={cn(
+              "w-6 h-6 rounded-md border transition-all cursor-pointer flex items-center justify-center text-xs font-bold",
+              c.value
+                ? "border-[var(--color-border)] hover:scale-110"
+                : "border-[var(--color-border)] hover:border-[var(--color-border-hover)]",
+            )}
+            style={{ color: c.value || "var(--color-text)", backgroundColor: c.value ? `${c.value}20` : "transparent" }}
+            title={c.name}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              if (c.value) {
+                editor.chain().focus().setColor(c.value).run();
+              } else {
+                editor.chain().focus().unsetColor().run();
+              }
+              onBack();
+            }}
+          >
+            A
+          </button>
+        ))}
+        {/* Custom color */}
+        <button
+          className="w-6 h-6 rounded-md border border-dashed border-[var(--color-border)] hover:border-[var(--color-accent)]
+                     flex items-center justify-center cursor-pointer transition-colors"
+          title="Custom color"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            customColorRef.current?.click();
+          }}
+        >
+          <span className="text-[8px]">+</span>
+        </button>
+        <input
+          ref={customColorRef}
+          type="color"
+          className="sr-only"
+          onChange={(e) => {
+            editor.chain().focus().setColor(e.target.value).run();
+            onBack();
+          }}
+        />
+      </div>
+
+      {/* Background color */}
+      <div className="px-3 pt-1 pb-1">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+          Background
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1 px-3 pb-2">
+        {BG_COLORS.map((c) => (
+          <button
+            key={c.name}
+            className={cn(
+              "w-6 h-6 rounded-md border transition-all cursor-pointer",
+              c.value
+                ? "border-[var(--color-border)] hover:scale-110"
+                : "border-[var(--color-border)] hover:border-[var(--color-border-hover)]",
+            )}
+            style={{ backgroundColor: c.value || "transparent" }}
+            title={c.name}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              if (c.value) {
+                editor.chain().focus().toggleHighlight({ color: c.value }).run();
+              } else {
+                editor.chain().focus().unsetHighlight().run();
+              }
+              onBack();
+            }}
+          />
+        ))}
+        {/* Custom background */}
+        <button
+          className="w-6 h-6 rounded-md border border-dashed border-[var(--color-border)] hover:border-[var(--color-accent)]
+                     flex items-center justify-center cursor-pointer transition-colors"
+          title="Custom background"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            customBgRef.current?.click();
+          }}
+        >
+          <span className="text-[8px]">+</span>
+        </button>
+        <input
+          ref={customBgRef}
+          type="color"
+          className="sr-only"
+          onChange={(e) => {
+            const hex = e.target.value;
+            editor.chain().focus().toggleHighlight({ color: `${hex}30` }).run();
+            onBack();
+          }}
+        />
+      </div>
+    </motion.div>
   );
 }
 
