@@ -17,6 +17,8 @@ import TableRow from "@tiptap/extension-table-row";
 import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
 import { common, createLowlight } from "lowlight";
+import { Callout } from "@/extensions/callout";
+import { Details, DetailsSummary, DetailsContent } from "@/extensions/details";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal, ChevronRight } from "lucide-react";
 import {
@@ -158,6 +160,10 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         TableRow,
         TableCell,
         TableHeader,
+        Callout,
+        Details,
+        DetailsSummary,
+        DetailsContent,
         SlashCommands.configure({
           suggestion: {
             items: ({ query }: { query: string }) =>
