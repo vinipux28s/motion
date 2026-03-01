@@ -9,6 +9,10 @@ import Highlight from "@tiptap/extension-highlight";
 import Typography from "@tiptap/extension-typography";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
+import TextStyle from "@tiptap/extension-text-style";
+import Color from "@tiptap/extension-color";
+import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
+import { common, createLowlight } from "lowlight";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal, ChevronRight } from "lucide-react";
 import {
@@ -120,6 +124,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       extensions: [
         StarterKit.configure({
           heading: { levels: [1, 2, 3] },
+          codeBlock: false, // replaced by CodeBlockLowlight
         }),
         Placeholder.configure({
           placeholder: ({ node }) => {
@@ -135,8 +140,13 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         TaskList,
         TaskItem.configure({ nested: true }),
         Image.configure({ inline: false, allowBase64: false }),
-        Highlight.configure({ multicolor: false }),
+        Highlight.configure({ multicolor: true }),
         Typography,
+        TextStyle,
+        Color,
+        CodeBlockLowlight.configure({
+          lowlight: createLowlight(common),
+        }),
         SlashCommands.configure({
           suggestion: {
             items: ({ query }: { query: string }) =>
