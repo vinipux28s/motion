@@ -23,7 +23,7 @@ import { common, createLowlight } from "lowlight";
 import { Callout } from "@/extensions/callout";
 import { Details, DetailsSummary, DetailsContent } from "@/extensions/details";
 import { motion } from "framer-motion";
-import { FileText, Clock, MoreHorizontal, ChevronRight } from "lucide-react";
+import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight } from "lucide-react";
 import {
   SlashCommands,
   getSlashCommandItems,
@@ -32,6 +32,7 @@ import {
 import { createSlashMenuRenderer } from "@/extensions/slash-menu-renderer";
 
 import { useBlockStore } from "@/stores/block-store";
+import { usePageHistory } from "@/stores/page-history";
 import { cn } from "@/lib/utils";
 import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
@@ -87,6 +88,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const { blocks, updateBlock, deleteBlock, createBlock, openPage, getBreadcrumbs } = useBlockStore();
   const workspaceId = blocks.get(pageId)?.workspace_id ?? "";
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pageHistory = usePageHistory();
+
+  // Track page visits in history
+  useEffect(() => {
+    pageHistory.push(pageId);
+  }, [pageId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const page = blocks.get(pageId);
   const pageProps = page ? safeParseProps(page.properties) : {};
@@ -324,6 +331,34 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           className="flex items-center gap-1 px-6 py-2 border-b border-[var(--color-border)]/50
                      text-xs text-[var(--color-text-muted)] shrink-0"
         >
+          {/* Back / Forward navigation */}
+          <div className="flex items-center gap-0.5 mr-1">
+            <button
+              onClick={() => {
+                const prev = pageHistory.goBack();
+                if (prev && workspaceId) openPage(workspaceId, prev);
+              }}
+              disabled={!pageHistory.canGoBack()}
+              className="rounded-md p-1 hover:bg-[var(--color-bg-secondary)] disabled:opacity-25
+                         transition-colors cursor-pointer disabled:cursor-default"
+              title="Go back"
+            >
+              <ArrowLeft size={13} />
+            </button>
+            <button
+              onClick={() => {
+                const next = pageHistory.goForward();
+                if (next && workspaceId) openPage(workspaceId, next);
+              }}
+              disabled={!pageHistory.canGoForward()}
+              className="rounded-md p-1 hover:bg-[var(--color-bg-secondary)] disabled:opacity-25
+                         transition-colors cursor-pointer disabled:cursor-default"
+              title="Go forward"
+            >
+              <ArrowRight size={13} />
+            </button>
+          </div>
+
           {breadcrumbs.map((crumb, i) => {
             const crumbProps = safeParseProps(crumb.properties);
             const title = (crumbProps.text as string) || "Untitled";
