@@ -9,7 +9,7 @@
  * 5. On reconnect → full state exchange ensures convergence
  */
 import * as Y from 'yjs';
-import { WebsocketProvider } from 'y-websocket';
+import { SignalRSyncProvider } from './signalr-sync-provider';
 import * as bridge from './tauri-bridge';
 
 // ── Types ───────────────────────────────────────────────────────
@@ -22,7 +22,7 @@ type StatusListener = (status: SyncStatus) => void;
 
 /** Cache of Yjs documents keyed by page block id */
 const docs = new Map<string, Y.Doc>();
-const providers = new Map<string, WebsocketProvider>();
+const providers = new Map<string, SignalRSyncProvider>();
 const updateHandlers = new Map<string, (update: Uint8Array, origin: unknown) => void>();
 
 /** Global connectivity status */
@@ -111,15 +111,22 @@ export function getBlocksMap(doc: Y.Doc): Y.Map<unknown> {
 
 // ── WebSocket Sync Provider ─────────────────────────────────────
 
-const DEFAULT_WS_URL = 'ws://localhost:5000/hubs/sync';
+const DEFAULT_HUB_URL = 'http://localhost:5000/hubs/sync';
+
+/** Workspace ID to use for SignalR groups (stored externally) */
+let currentWorkspaceId = '';
+
+export function setWorkspaceId(id: string): void {
+  currentWorkspaceId = id;
+}
 
 /**
- * Connect a Yjs document to the remote SignalR/WebSocket endpoint.
+ * Connect a Yjs document to the remote SignalR SyncHub.
  * Returns a cleanup function.
  */
 export async function connectToRemote(
   pageId: string,
-  wsUrl: string = DEFAULT_WS_URL,
+  hubUrl: string = DEFAULT_HUB_URL,
 ): Promise<() => void> {
   const doc = await getOrCreateDoc(pageId);
 
@@ -131,24 +138,29 @@ export async function connectToRemote(
   remoteEnabled = true;
   setStatus('connecting');
 
-  const provider = new WebsocketProvider(wsUrl, `page:${pageId}`, doc, {
-    connect: true,
-    maxBackoffTime: 10000,
+  const provider = new SignalRSyncProvider(doc, {
+    hubUrl,
+    workspaceId: currentWorkspaceId,
+    blockId: pageId,
+    autoConnect: true,
   });
 
-  provider.on('status', (event: { status: string }) => {
-    console.log(`[Sync] Page ${pageId}: ${event.status}`);
-    if (event.status === 'connected') {
-      setStatus('online');
-    } else if (event.status === 'disconnected') {
-      setStatus('offline');
-    } else if (event.status === 'connecting') {
-      setStatus('connecting');
+  provider.onStatusChange((providerStatus) => {
+    console.log(`[Sync] Page ${pageId}: ${providerStatus}`);
+    switch (providerStatus) {
+      case 'connected':
+        setStatus('online');
+        break;
+      case 'disconnected':
+        setStatus('offline');
+        break;
+      case 'connecting':
+        setStatus('connecting');
+        break;
+      case 'error':
+        setStatus('error');
+        break;
     }
-  });
-
-  provider.on('connection-error', () => {
-    setStatus('error');
   });
 
   providers.set(pageId, provider);
@@ -160,8 +172,7 @@ export async function connectToRemote(
 export function disconnectFromRemote(pageId: string): void {
   const provider = providers.get(pageId);
   if (provider) {
-    provider.disconnect();
-    provider.destroy();
+    void provider.destroy();
     providers.delete(pageId);
   }
   // Update status based on remaining providers
@@ -245,10 +256,8 @@ export async function destroyAll(): Promise<void> {
   saveTimers.clear();
 
   // Disconnect providers
-  providers.forEach((p) => {
-    p.disconnect();
-    p.destroy();
-  });
+  const destroyPromises = Array.from(providers.values()).map((p) => p.destroy());
+  await Promise.allSettled(destroyPromises);
   providers.clear();
 
   // Remove update handlers and destroy docs

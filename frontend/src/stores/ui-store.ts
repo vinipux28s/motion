@@ -9,6 +9,8 @@ interface UIState {
   sidebarHovered: boolean;
   focusMode: boolean;
   theme: Theme;
+  remoteSyncEnabled: boolean;
+  remoteSyncUrl: string;
   openSettings: () => void;
   closeSettings: () => void;
   toggleSettings: () => void;
@@ -17,6 +19,8 @@ interface UIState {
   setSidebarHovered: (hovered: boolean) => void;
   toggleFocusMode: () => void;
   setTheme: (theme: Theme) => void;
+  setRemoteSyncEnabled: (enabled: boolean) => void;
+  setRemoteSyncUrl: (url: string) => void;
 }
 
 function getSystemTheme(): "dark" | "light" {
@@ -35,6 +39,9 @@ function applyTheme(theme: Theme) {
 const savedTheme = (localStorage.getItem("motion-theme") as Theme) || "dark";
 applyTheme(savedTheme);
 
+const savedSyncEnabled = localStorage.getItem("motion-remote-sync") === "true";
+const savedSyncUrl = localStorage.getItem("motion-remote-sync-url") || "http://localhost:5000/hubs/sync";
+
 // Listen for system theme changes
 window
   .matchMedia("(prefers-color-scheme: dark)")
@@ -50,6 +57,8 @@ export const useUIStore = create<UIState>((set) => ({
   sidebarHovered: false,
   focusMode: false,
   theme: savedTheme,
+  remoteSyncEnabled: savedSyncEnabled,
+  remoteSyncUrl: savedSyncUrl,
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
   toggleSettings: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
@@ -68,5 +77,13 @@ export const useUIStore = create<UIState>((set) => ({
   setTheme: (theme) => {
     applyTheme(theme);
     set({ theme });
+  },
+  setRemoteSyncEnabled: (enabled) => {
+    localStorage.setItem("motion-remote-sync", String(enabled));
+    set({ remoteSyncEnabled: enabled });
+  },
+  setRemoteSyncUrl: (url) => {
+    localStorage.setItem("motion-remote-sync-url", url);
+    set({ remoteSyncUrl: url });
   },
 }));

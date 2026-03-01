@@ -43,11 +43,13 @@ public sealed record CreateWorkspaceRequest(string Name);
 
 /// <summary>
 /// A CRDT state-vector update sent over SignalR.
+/// BlockId and ClientId as strings for flexibility with JS clients.
+/// YjsUpdate is a base64-encoded byte array (System.Text.Json handles this natively).
 /// </summary>
 public sealed record SyncUpdate(
     Guid BlockId,
     byte[] YjsUpdate,
-    Guid ClientId);
+    string ClientId);
 
 /// <summary>
 /// Awareness info for collaborative cursors / presence.

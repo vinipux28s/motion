@@ -128,6 +128,10 @@ function GeneralTab() {
       <div className="h-px bg-[var(--color-border)]" />
 
       <AiSettingsSection />
+
+      <div className="h-px bg-[var(--color-border)]" />
+
+      <RemoteSyncSection />
     </div>
   );
 }
@@ -252,6 +256,62 @@ function AiSettingsSection() {
           ))}
         </select>
       </div>
+    </div>
+  );
+}
+
+function RemoteSyncSection() {
+  const { remoteSyncEnabled, remoteSyncUrl, setRemoteSyncEnabled, setRemoteSyncUrl } = useUIStore();
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
+          Remote Sync
+        </h3>
+        <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
+          Sync pages via the .NET backend's SignalR hub for real-time collaboration.
+          Requires a running Motion API server.
+        </p>
+        <div className="flex items-center gap-2 mb-3">
+          <button
+            onClick={() => setRemoteSyncEnabled(!remoteSyncEnabled)}
+            className={cn(
+              "h-5 w-9 rounded-full relative cursor-pointer transition-colors",
+              remoteSyncEnabled
+                ? "bg-[var(--color-accent)]"
+                : "bg-[var(--color-surface)] border border-[var(--color-border)]"
+            )}
+          >
+            <motion.div
+              className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm"
+              animate={{ left: remoteSyncEnabled ? 18 : 2 }}
+              transition={{ type: "spring", stiffness: 500, damping: 30 }}
+            />
+          </button>
+          <span className="text-sm text-[var(--color-text-secondary)]">
+            {remoteSyncEnabled ? "Enabled" : "Disabled"}
+          </span>
+        </div>
+      </div>
+
+      {remoteSyncEnabled && (
+        <div>
+          <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
+            Hub URL
+          </h3>
+          <input
+            type="text"
+            value={remoteSyncUrl}
+            onChange={(e) => setRemoteSyncUrl(e.target.value)}
+            placeholder="http://localhost:5000/hubs/sync"
+            className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
+                       px-3 py-1.5 text-sm text-[var(--color-text)] font-mono
+                       outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50
+                       placeholder:text-[var(--color-text-muted)]"
+          />
+        </div>
+      )}
     </div>
   );
 }

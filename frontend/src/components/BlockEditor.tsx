@@ -49,6 +49,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { PageHeader } from "./PageHeader";
 import { toast } from "@/components/ui/toaster";
 import { htmlToMarkdown } from "@/lib/markdown-export";
+import { connectToRemote, disconnectFromRemote, setWorkspaceId } from "@/lib/sync-engine";
+import { useUIStore } from "@/stores/ui-store";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -191,6 +193,25 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     pageHistory.push(pageId);
     useRecentsStore.getState().addRecent(pageId);
   }, [pageId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Remote sync via SignalR when enabled
+  const remoteSyncEnabled = useUIStore((s) => s.remoteSyncEnabled);
+  const remoteSyncUrl = useUIStore((s) => s.remoteSyncUrl);
+
+  useEffect(() => {
+    if (!remoteSyncEnabled || !workspaceId) return;
+    setWorkspaceId(workspaceId);
+    let cleanup: (() => void) | undefined;
+    connectToRemote(pageId, remoteSyncUrl).then((fn) => {
+      cleanup = fn;
+    }).catch((err) => {
+      console.warn("[Sync] Failed to connect:", err);
+    });
+    return () => {
+      cleanup?.();
+      disconnectFromRemote(pageId);
+    };
+  }, [pageId, workspaceId, remoteSyncEnabled, remoteSyncUrl]);
 
   const page = blocks.get(pageId);
   const pageProps = page ? safeParseProps(page.properties) : {};
