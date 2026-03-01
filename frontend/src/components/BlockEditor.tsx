@@ -23,7 +23,7 @@ import { common, createLowlight } from "lowlight";
 import { Callout } from "@/extensions/callout";
 import { Details, DetailsSummary, DetailsContent } from "@/extensions/details";
 import { motion } from "framer-motion";
-import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree } from "lucide-react";
+import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock } from "lucide-react";
 import {
   SlashCommands,
   getSlashCommandItems,
@@ -173,6 +173,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageHistory = usePageHistory();
   const [showToc, setShowToc] = useState(false);
+  const [locked, setLocked] = useState(false);
 
   // Track page visits in history
   useEffect(() => {
@@ -402,6 +403,11 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     };
   }, [pageId]);
 
+  // Toggle editor editability based on lock state
+  useEffect(() => {
+    if (editor) editor.setEditable(!locked);
+  }, [locked, editor]);
+
   if (!page) return null;
 
   return (
@@ -501,6 +507,24 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               </TooltipContent>
             </Tooltip>
           )}
+
+          {/* Lock Toggle */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                onClick={() => setLocked((v) => !v)}
+                className={cn(
+                  "rounded p-1 transition-colors",
+                  locked
+                    ? "bg-yellow-500/20 text-yellow-400"
+                    : "hover:bg-[var(--color-surface)] text-[var(--color-text-muted)]",
+                )}
+              >
+                {locked ? <Lock size={14} /> : <Unlock size={14} />}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{locked ? "Unlock page" : "Lock page (read-only)"}</TooltipContent>
+          </Tooltip>
 
           {/* TOC Toggle */}
           <Tooltip>
