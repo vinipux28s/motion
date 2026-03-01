@@ -1,4 +1,4 @@
-import { useEffect, useRef, useMemo, useCallback } from "react";
+import { useEffect, useRef, useMemo, useCallback, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -23,7 +23,7 @@ import { common, createLowlight } from "lowlight";
 import { Callout } from "@/extensions/callout";
 import { Details, DetailsSummary, DetailsContent } from "@/extensions/details";
 import { motion } from "framer-motion";
-import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight } from "lucide-react";
+import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree } from "lucide-react";
 import {
   SlashCommands,
   getSlashCommandItems,
@@ -84,11 +84,95 @@ function formatRelativeTime(dateString?: string): string {
   return date.toLocaleDateString();
 }
 
+// ── Table of Contents ─────────────────────────────────────────
+
+interface TocHeading {
+  id: string;
+  text: string;
+  level: number;
+}
+
+function TableOfContents({ editor }: { editor: ReturnType<typeof useEditor> }) {
+  const [headings, setHeadings] = useState<TocHeading[]>([]);
+
+  useEffect(() => {
+    if (!editor) return;
+
+    const extractHeadings = () => {
+      const items: TocHeading[] = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === "heading") {
+          const id = `heading-${pos}`;
+          items.push({
+            id,
+            text: node.textContent || "Untitled",
+            level: node.attrs.level as number,
+          });
+        }
+      });
+      setHeadings(items);
+    };
+
+    extractHeadings();
+    editor.on("update", extractHeadings);
+    return () => { editor.off("update", extractHeadings); };
+  }, [editor]);
+
+  if (headings.length === 0) {
+    return (
+      <div className="w-56 shrink-0 border-l border-[var(--color-border)]/50 p-4">
+        <p className="text-xs text-[var(--color-text-muted)]">
+          Add headings to see a table of contents.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <nav className="w-56 shrink-0 border-l border-[var(--color-border)]/50 overflow-y-auto py-4 px-3">
+      <h4 className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)] mb-3">
+        On this page
+      </h4>
+      <ul className="space-y-0.5">
+        {headings.map((h) => (
+          <li key={h.id}>
+            <button
+              onClick={() => {
+                if (!editor) return;
+                // Find the heading node at position and scroll to it
+                const pos = parseInt(h.id.replace("heading-", ""), 10);
+                editor.chain().focus().setTextSelection(pos + 1).run();
+                // Scroll the heading into view
+                const { view } = editor;
+                const dom = view.domAtPos(pos + 1);
+                if (dom.node) {
+                  const el = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement;
+                  el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                }
+              }}
+              className={cn(
+                "w-full text-left text-xs py-1 rounded px-2 truncate",
+                "text-[var(--color-text-muted)] hover:text-[var(--color-text)]",
+                "hover:bg-[var(--color-sidebar-hover)] transition-colors cursor-pointer",
+              )}
+              style={{ paddingLeft: `${(h.level - 1) * 12 + 8}px` }}
+              title={h.text}
+            >
+              {h.text}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 export function BlockEditor({ pageId }: BlockEditorProps) {
   const { blocks, updateBlock, deleteBlock, createBlock, openPage, getBreadcrumbs } = useBlockStore();
   const workspaceId = blocks.get(pageId)?.workspace_id ?? "";
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageHistory = usePageHistory();
+  const [showToc, setShowToc] = useState(false);
 
   // Track page visits in history
   useEffect(() => {
@@ -418,6 +502,24 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
             </Tooltip>
           )}
 
+          {/* TOC Toggle */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                onClick={() => setShowToc((v) => !v)}
+                className={cn(
+                  "rounded p-1 transition-colors",
+                  showToc
+                    ? "bg-[var(--color-accent)]/20 text-[var(--color-accent)]"
+                    : "hover:bg-[var(--color-surface)] text-[var(--color-text-muted)]",
+                )}
+              >
+                <ListTree size={14} />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Table of contents</TooltipContent>
+          </Tooltip>
+
           {/* More menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -519,8 +621,15 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         {editor && <FloatingToolbar editor={editor} />}
 
         {/* ── Editor body ───────────────────────── */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden">
-          <EditorContent editor={editor} />
+        <div className="flex flex-1 overflow-hidden">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden">
+            <EditorContent editor={editor} />
+          </div>
+
+          {/* ── Table of Contents ──────────────── */}
+          {showToc && editor && (
+            <TableOfContents editor={editor} />
+          )}
         </div>
       </div>
     </TooltipProvider>
