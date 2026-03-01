@@ -186,6 +186,26 @@
   --shadow-glow: 0 0 20px rgba(124, 58, 237, 0.08);
 }
 
+/* ── Light theme syntax highlighting ──────────────────────── */
+:root[data-theme="light"] .tiptap-editor pre .hljs-comment,
+:root[data-theme="light"] .tiptap-editor pre .hljs-quote { color: #6a737d; }
+:root[data-theme="light"] .tiptap-editor pre .hljs-keyword,
+:root[data-theme="light"] .tiptap-editor pre .hljs-selector-tag { color: #d73a49; }
+:root[data-theme="light"] .tiptap-editor pre .hljs-string,
+:root[data-theme="light"] .tiptap-editor pre .hljs-addition { color: #22863a; }
+:root[data-theme="light"] .tiptap-editor pre .hljs-number,
+:root[data-theme="light"] .tiptap-editor pre .hljs-literal { color: #005cc5; }
+:root[data-theme="light"] .tiptap-editor pre .hljs-built_in,
+:root[data-theme="light"] .tiptap-editor pre .hljs-type { color: #e36209; }
+:root[data-theme="light"] .tiptap-editor pre .hljs-function .hljs-title,
+:root[data-theme="light"] .tiptap-editor pre .hljs-title { color: #6f42c1; }
+:root[data-theme="light"] .tiptap-editor pre .hljs-attr,
+:root[data-theme="light"] .tiptap-editor pre .hljs-attribute { color: #005cc5; }
+:root[data-theme="light"] .tiptap-editor pre .hljs-variable,
+:root[data-theme="light"] .tiptap-editor pre .hljs-template-variable { color: #d73a49; }
+:root[data-theme="light"] .tiptap-editor pre .hljs-deletion { color: #b31d28; }
+:root[data-theme="light"] .tiptap-editor pre .hljs-meta { color: #005cc5; }
+
 /* ── Radix animation primitives ──────────────────────────── */
 @keyframes enter {
   from { opacity: var(--tw-enter-opacity, 1); transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0) scale3d(var(--tw-enter-scale, 1), var(--tw-enter-scale, 1), var(--tw-enter-scale, 1)) rotate(var(--tw-enter-rotate, 0)); }
