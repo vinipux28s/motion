@@ -18,12 +18,15 @@ import { Wifi, WifiOff, Loader2, Plus,
   Pin,
   PinOff,
   Clock,
+  PanelRight,
+  Columns2,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
 import { useFavoritesStore } from "@/stores/favorites-store";
 import { useTrashStore } from "@/stores/trash-store";
 import { useRecentsStore } from "@/stores/recents-store";
+import { usePeekStore } from "@/stores/peek-store";
 import { TemplatePicker } from "@/components/TemplatePicker";
 import type { PageTemplate } from "@/lib/page-templates";
 import { cn } from "@/lib/utils";
@@ -257,6 +260,14 @@ function PageTreeItem({
           <ContextMenuItem onClick={() => onOpen(page.id)}>
             <FileText size={14} />
             <span>Open</span>
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => usePeekStore.getState().openPeek(page.id, "side")}>
+            <PanelRight size={14} />
+            <span>Open in side peek</span>
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => usePeekStore.getState().openPeek(page.id, "center")}>
+            <Columns2 size={14} />
+            <span>Open in center peek</span>
           </ContextMenuItem>
           <ContextMenuItem onClick={() => onCreateSubPage(page.id)}>
             <FilePlus size={14} />

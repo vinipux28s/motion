@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2 } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { BlockEditor } from './components/BlockEditor';
+import { PagePeek } from './components/PagePeek';
 import { EmptyState } from './components/EmptyState';
 import { CommandPalette } from './components/CommandPalette';
 import { SettingsDialog } from './components/SettingsDialog';
@@ -217,6 +218,7 @@ function AppLayout() {
         </main>
 
         <CommandPalette />
+        <PagePeek />
         <SettingsDialog
           open={settingsOpen}
           onOpenChange={(open) => !open && closeSettings()}
