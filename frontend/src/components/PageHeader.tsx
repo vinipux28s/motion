@@ -110,7 +110,7 @@ export function PageHeader({ emoji, cover, onEmojiChange, onCoverChange }: PageH
       <div className="max-w-[720px] mx-auto px-8 relative">
         {/* Emoji display */}
         {emoji && (
-          <div className="relative -mt-8 mb-2 group inline-block">
+          <div className={cn("relative mb-2 group inline-block", cover ? "-mt-8" : "mt-3")}>
             <button
               onClick={() => setShowEmojiPicker(!showEmojiPicker)}
               className="page-emoji hover:opacity-80 transition-opacity cursor-pointer"
