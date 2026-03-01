@@ -14,6 +14,9 @@ import { Wifi, WifiOff, Loader2, Plus,
   HardDrive,
   RotateCcw,
   LayoutTemplate,
+  ChevronsLeft,
+  Pin,
+  PinOff,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
@@ -460,6 +463,9 @@ export function Sidebar() {
     {},
   );
   const openSettings = useUIStore((s) => s.openSettings);
+  const toggleSidebar = useUIStore((s) => s.toggleSidebar);
+  const sidebarLocked = useUIStore((s) => s.sidebarLocked);
+  const toggleSidebarLock = useUIStore((s) => s.toggleSidebarLock);
 
   const toggleExpanded = useCallback(
     (id: string) => {
@@ -607,7 +613,7 @@ export function Sidebar() {
                    border-r border-[var(--color-sidebar-border)] bg-[var(--color-sidebar)]"
       >
         {/* ── Workspace header ──────────────────────────────── */}
-        <div className="flex items-center gap-2 px-3 py-3 border-b border-[var(--color-sidebar-border)]">
+        <div className="group/header flex items-center gap-2 px-3 py-3 border-b border-[var(--color-sidebar-border)]">
           <div
             className="flex h-6 w-6 items-center justify-center rounded-md
                        bg-[var(--color-accent)] text-[10px] font-bold text-white"
@@ -627,33 +633,67 @@ export function Sidebar() {
             ))}
           </select>
 
-          <DropdownMenu>
+          <div className="flex items-center gap-0.5">
+            {/* Lock / Unlock sidebar */}
             <Tooltip>
               <TooltipTrigger asChild>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    className="rounded-md p-1 text-[var(--color-text-tertiary)]
-                               hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
-                               transition-colors duration-100"
-                  >
-                    <Settings size={15} />
-                  </button>
-                </DropdownMenuTrigger>
+                <button
+                  onClick={toggleSidebarLock}
+                  className="rounded-md p-1 text-[var(--color-text-tertiary)]
+                             hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
+                             transition-colors duration-100"
+                >
+                  {sidebarLocked ? <Pin size={14} /> : <PinOff size={14} />}
+                </button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">Settings</TooltipContent>
+              <TooltipContent side="bottom">
+                {sidebarLocked ? "Unlock sidebar (float on hover)" : "Lock sidebar open"}
+              </TooltipContent>
             </Tooltip>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem onClick={openSettings}>
-                <Settings size={14} />
-                <span>Workspace settings</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setTrashOpen(true)}>
-                <Trash2 size={14} />
-                <span>Trash</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      className="rounded-md p-1 text-[var(--color-text-tertiary)]
+                                 hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
+                                 transition-colors duration-100"
+                    >
+                      <Settings size={15} />
+                    </button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Settings</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onClick={openSettings}>
+                  <Settings size={14} />
+                  <span>Workspace settings</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setTrashOpen(true)}>
+                  <Trash2 size={14} />
+                  <span>Trash</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {/* Close sidebar */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={toggleSidebar}
+                  className="rounded-md p-1 text-[var(--color-text-tertiary)]
+                             hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
+                             transition-colors duration-100"
+                >
+                  <ChevronsLeft size={15} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Close sidebar <Kbd>⌘.</Kbd></TooltipContent>
+            </Tooltip>
+          </div>
         </div>
 
         {/* ── Quick actions ─────────────────────────────────── */}

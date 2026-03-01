@@ -39,8 +39,13 @@ function AppLayout() {
   const settingsOpen = useUIStore((s) => s.settingsOpen);
   const closeSettings = useUIStore((s) => s.closeSettings);
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
+  const sidebarLocked = useUIStore((s) => s.sidebarLocked);
+  const sidebarHovered = useUIStore((s) => s.sidebarHovered);
+  const setSidebarHovered = useUIStore((s) => s.setSidebarHovered);
   const focusMode = useUIStore((s) => s.focusMode);
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
+
+  const showFloatingSidebar = sidebarCollapsed && sidebarHovered && !sidebarLocked;
 
   const [sidebarWidth, setSidebarWidth] = useLocalStorage('sidebar-width', 260);
   const isResizing = useRef(false);
@@ -104,6 +109,41 @@ function AppLayout() {
             <div className="absolute inset-y-0 -left-1 -right-1" />
           </div>
         )}
+
+        {/* ── Floating sidebar (shows on hover when collapsed & unlocked) ── */}
+        {sidebarCollapsed && (
+          <div
+            className="fixed top-0 left-0 w-2 h-full z-40"
+            onMouseEnter={() => setSidebarHovered(true)}
+          />
+        )}
+        <AnimatePresence>
+          {showFloatingSidebar && (
+            <>
+              {/* Backdrop overlay */}
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                className="fixed inset-0 z-40 bg-black/20"
+                onClick={() => setSidebarHovered(false)}
+              />
+              {/* Floating sidebar panel */}
+              <motion.div
+                initial={{ x: -sidebarWidth, opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={{ x: -sidebarWidth, opacity: 0 }}
+                transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
+                className="fixed top-0 left-0 h-full z-50 shadow-2xl"
+                style={{ width: sidebarWidth }}
+                onMouseLeave={() => setSidebarHovered(false)}
+              >
+                <Sidebar />
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
 
         {/* ── Main content ─────────────── */}
         <main className="flex-1 flex flex-col overflow-hidden relative">

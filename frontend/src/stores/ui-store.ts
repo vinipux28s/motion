@@ -5,12 +5,16 @@ type Theme = "dark" | "light" | "system";
 interface UIState {
   settingsOpen: boolean;
   sidebarCollapsed: boolean;
+  sidebarLocked: boolean;
+  sidebarHovered: boolean;
   focusMode: boolean;
   theme: Theme;
   openSettings: () => void;
   closeSettings: () => void;
   toggleSettings: () => void;
   toggleSidebar: () => void;
+  toggleSidebarLock: () => void;
+  setSidebarHovered: (hovered: boolean) => void;
   toggleFocusMode: () => void;
   setTheme: (theme: Theme) => void;
 }
@@ -42,12 +46,24 @@ window
 export const useUIStore = create<UIState>((set) => ({
   settingsOpen: false,
   sidebarCollapsed: false,
+  sidebarLocked: true,
+  sidebarHovered: false,
   focusMode: false,
   theme: savedTheme,
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
   toggleSettings: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  toggleSidebarLock: () =>
+    set((s) => {
+      const newLocked = !s.sidebarLocked;
+      // When unlocking while expanded → collapse; when locking while collapsed → expand
+      return {
+        sidebarLocked: newLocked,
+        sidebarCollapsed: !newLocked,
+      };
+    }),
+  setSidebarHovered: (hovered) => set({ sidebarHovered: hovered }),
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode, sidebarCollapsed: !s.focusMode ? true : s.sidebarCollapsed })),
   setTheme: (theme) => {
     applyTheme(theme);
