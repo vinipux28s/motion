@@ -208,9 +208,7 @@ export function getSlashCommandItems(): SlashCommandItem[] {
             .chain()
             .focus()
             .deleteRange(range)
-            .insertContent(
-              `<audio controls src="${url}" style="width:100%;border-radius:8px"></audio>`,
-            )
+            .setAudio({ src: url, title: url.split("/").pop() || "Audio" })
             .run();
         }
       },
