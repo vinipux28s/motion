@@ -144,8 +144,10 @@ export function Sidebar() {
           workspaceId: activeWorkspaceId,
         });
         openPage(activeWorkspaceId, newPage.id);
+        toast({ message: "Page duplicated", duration: 2000 });
       } catch (err) {
         console.error("Failed to duplicate page:", err);
+        toast({ message: "Failed to duplicate page" });
       }
     },
     [activeWorkspaceId, createBlock, openPage]
@@ -384,7 +386,7 @@ export function Sidebar() {
                     <ContextMenuSeparator />
                     <ContextMenuItem
                       className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
-                      onClick={() => deleteBlock(page.id)}
+                      onClick={(e) => handleDeletePage(e, page.id)}
                     >
                       <Trash2 size={14} />
                       <span>Delete</span>

@@ -15,6 +15,7 @@ import { FileText, Clock, MoreHorizontal } from "lucide-react";
 import { useBlockStore } from "@/stores/block-store";
 import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
+import { toast } from "@/components/ui/toaster";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -195,8 +196,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               <DropdownMenuItem
                 onClick={() => {
                   if (editor) {
-                    const text = editor.getText();
-                    navigator.clipboard.writeText(text);
+                    navigator.clipboard.writeText(editor.getText());
+                    toast({ message: "Copied as plain text", duration: 2000 });
                   }
                 }}
               >
@@ -206,6 +207,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
                 onClick={() => {
                   if (editor) {
                     navigator.clipboard.writeText(editor.getHTML());
+                    toast({ message: "Copied as HTML", duration: 2000 });
                   }
                 }}
               >
@@ -214,7 +216,11 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
-                onClick={() => deleteBlock(pageId)}
+                onClick={() => {
+                  const title = (pageProps.text as string) || "Untitled";
+                  deleteBlock(pageId);
+                  toast({ message: `"${title}" deleted` });
+                }}
               >
                 Delete page
               </DropdownMenuItem>
