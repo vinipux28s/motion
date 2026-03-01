@@ -1,6 +1,7 @@
 /**
  * SlashMenu — floating popup that appears when user types "/" in the editor.
- * Renders a list of block types grouped by category with keyboard navigation.
+ * Renders a list of block types grouped by category with keyboard navigation
+ * and hover previews showing what each block looks like.
  */
 import {
   useState,
@@ -25,6 +26,12 @@ import {
   CodeXml,
   Image,
   FilePlus,
+  ChevronRight,
+  Megaphone,
+  Table2,
+  Video,
+  Music,
+  Link,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SlashCommandItem } from "@/extensions/slash-commands";
@@ -42,6 +49,12 @@ const ICON_MAP: Record<string, React.ReactNode> = {
   codeXml: <CodeXml size={18} />,
   image: <Image size={18} />,
   filePlus: <FilePlus size={18} />,
+  chevronRight: <ChevronRight size={18} />,
+  megaphone: <Megaphone size={18} />,
+  table: <Table2 size={18} />,
+  video: <Video size={18} />,
+  music: <Music size={18} />,
+  link: <Link size={18} />,
 };
 
 export interface SlashMenuRef {
@@ -57,6 +70,7 @@ interface SlashMenuProps {
 export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
   ({ items, command, clientRect }, ref) => {
     const [selectedIndex, setSelectedIndex] = useState(0);
+    const [hoveredItem, setHoveredItem] = useState<SlashCommandItem | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const [position, setPosition] = useState<{ top: number; left: number }>({
       top: 0,
@@ -68,6 +82,13 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
       setSelectedIndex(0);
     }, [items]);
 
+    // Track hovered item for preview
+    useEffect(() => {
+      if (items[selectedIndex]) {
+        setHoveredItem(items[selectedIndex]);
+      }
+    }, [selectedIndex, items]);
+
     // Position the menu relative to the cursor
     useLayoutEffect(() => {
       if (!clientRect) return;
@@ -78,12 +99,9 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
       const left = rect.left;
 
       // Clamp to viewport
-      const menuWidth = 280;
-      const menuHeight = 340;
-      const clampedLeft = Math.min(
-        left,
-        window.innerWidth - menuWidth - 16,
-      );
+      const menuWidth = 560; // wider to accommodate preview panel
+      const menuHeight = 380;
+      const clampedLeft = Math.min(left, window.innerWidth - menuWidth - 16);
       const clampedTop =
         top + menuHeight > window.innerHeight
           ? rect.top - menuHeight - 8
@@ -162,54 +180,76 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
 
     return createPortal(
       <div
-        ref={menuRef}
+        className="fixed z-[9999] flex gap-0"
         style={{ top: position.top, left: position.left }}
-        className="fixed z-[9999] w-[280px] max-h-[340px] overflow-y-auto overflow-x-hidden
-                   rounded-xl border border-[var(--color-border)]
-                   bg-[var(--color-surface-elevated)] shadow-lg backdrop-blur-xl py-1"
       >
-        {groups.map((group) => (
-          <div key={group.name}>
-            <div className="px-3 pt-2 pb-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-                {group.name}
-              </span>
-            </div>
-            {group.items.map((item) => (
-              <button
-                key={item.title}
-                data-slash-index={item.flatIndex}
-                className={cn(
-                  "flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-75 cursor-pointer",
-                  item.flatIndex === selectedIndex
-                    ? "bg-[var(--color-accent-muted)] text-[var(--color-text)]"
-                    : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]",
-                )}
-                onMouseEnter={() => setSelectedIndex(item.flatIndex)}
-                onClick={() => selectItem(item.flatIndex)}
-              >
-                <div
+        {/* Command list */}
+        <div
+          ref={menuRef}
+          className="w-[280px] max-h-[380px] overflow-y-auto overflow-x-hidden
+                     rounded-l-xl border border-r-0 border-[var(--color-border)]
+                     bg-[var(--color-surface-elevated)] shadow-lg backdrop-blur-xl py-1"
+        >
+          {groups.map((group) => (
+            <div key={group.name}>
+              <div className="px-3 pt-2 pb-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                  {group.name}
+                </span>
+              </div>
+              {group.items.map((item) => (
+                <button
+                  key={item.title}
+                  data-slash-index={item.flatIndex}
                   className={cn(
-                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border",
+                    "flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-75 cursor-pointer",
                     item.flatIndex === selectedIndex
-                      ? "border-[var(--color-accent)]/40 bg-[var(--color-accent-muted)] text-[var(--color-accent)]"
-                      : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-tertiary)]",
+                      ? "bg-[var(--color-accent-muted)] text-[var(--color-text)]"
+                      : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]",
                   )}
+                  onMouseEnter={() => setSelectedIndex(item.flatIndex)}
+                  onClick={() => selectItem(item.flatIndex)}
                 >
-                  {ICON_MAP[item.icon] ?? <Type size={18} />}
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-medium truncate">
-                    {item.title}
-                  </span>
-                  <span className="text-[11px] text-[var(--color-text-muted)] truncate">
-                    {item.description}
-                  </span>
-                </div>
-              </button>
-            ))}
+                  <div
+                    className={cn(
+                      "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border",
+                      item.flatIndex === selectedIndex
+                        ? "border-[var(--color-accent)]/40 bg-[var(--color-accent-muted)] text-[var(--color-accent)]"
+                        : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-tertiary)]",
+                    )}
+                  >
+                    {ICON_MAP[item.icon] ?? <Type size={18} />}
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-sm font-medium truncate">
+                      {item.title}
+                    </span>
+                    <span className="text-[11px] text-[var(--color-text-muted)] truncate">
+                      {item.description}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        {/* Preview panel */}
+        {hoveredItem?.preview && (
+          <div
+            className="w-[240px] max-h-[380px] overflow-hidden
+                       rounded-r-xl border border-l border-[var(--color-border)]
+                       bg-[var(--color-bg-secondary)] p-4 flex flex-col justify-center"
+          >
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-3">
+              Preview
+            </div>
+            <div
+              className="text-sm text-[var(--color-text)]"
+              dangerouslySetInnerHTML={{ __html: hoveredItem.preview }}
+            />
           </div>
-        ))}
+        )}
       </div>,
       document.body,
     );

@@ -12,6 +12,8 @@ export interface SlashCommandItem {
   description: string;
   icon: string;
   group: string;
+  /** HTML preview shown on hover in slash menu */
+  preview?: string;
   command: (props: { editor: Editor; range: Range }) => void;
 }
 
@@ -24,6 +26,7 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       description: "Plain text paragraph",
       icon: "type",
       group: "Basic",
+      preview: `<p style="color:var(--color-text-secondary)">Start writing with plain text...</p>`,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).setParagraph().run();
       },
@@ -33,13 +36,9 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       description: "Large section heading",
       icon: "heading1",
       group: "Basic",
+      preview: `<h1 style="font-size:1.875rem;font-weight:700;margin:0">Heading 1</h1>`,
       command: ({ editor, range }) => {
-        editor
-          .chain()
-          .focus()
-          .deleteRange(range)
-          .setHeading({ level: 1 })
-          .run();
+        editor.chain().focus().deleteRange(range).setHeading({ level: 1 }).run();
       },
     },
     {
@@ -47,13 +46,9 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       description: "Medium section heading",
       icon: "heading2",
       group: "Basic",
+      preview: `<h2 style="font-size:1.5rem;font-weight:600;margin:0">Heading 2</h2>`,
       command: ({ editor, range }) => {
-        editor
-          .chain()
-          .focus()
-          .deleteRange(range)
-          .setHeading({ level: 2 })
-          .run();
+        editor.chain().focus().deleteRange(range).setHeading({ level: 2 }).run();
       },
     },
     {
@@ -61,82 +56,97 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       description: "Small section heading",
       icon: "heading3",
       group: "Basic",
+      preview: `<h3 style="font-size:1.125rem;font-weight:600;margin:0">Heading 3</h3>`,
       command: ({ editor, range }) => {
-        editor
-          .chain()
-          .focus()
-          .deleteRange(range)
-          .setHeading({ level: 3 })
-          .run();
+        editor.chain().focus().deleteRange(range).setHeading({ level: 3 }).run();
       },
     },
+
+    // ── Lists ────────────────────────────────────────
     {
       title: "Bulleted List",
       description: "Unordered list with bullets",
       icon: "list",
-      group: "Basic",
+      group: "Lists",
+      preview: `<ul style="padding-left:1.25rem;margin:0"><li>First item</li><li>Second item</li><li>Third item</li></ul>`,
       command: ({ editor, range }) => {
-        editor
-          .chain()
-          .focus()
-          .deleteRange(range)
-          .toggleBulletList()
-          .run();
+        editor.chain().focus().deleteRange(range).toggleBulletList().run();
       },
     },
     {
       title: "Numbered List",
       description: "Ordered list with numbers",
       icon: "listOrdered",
-      group: "Basic",
+      group: "Lists",
+      preview: `<ol style="padding-left:1.25rem;margin:0"><li>First item</li><li>Second item</li><li>Third item</li></ol>`,
       command: ({ editor, range }) => {
-        editor
-          .chain()
-          .focus()
-          .deleteRange(range)
-          .toggleOrderedList()
-          .run();
+        editor.chain().focus().deleteRange(range).toggleOrderedList().run();
       },
     },
     {
       title: "To-do List",
       description: "Checkboxes for tasks",
       icon: "checkSquare",
-      group: "Basic",
+      group: "Lists",
+      preview: `<div style="display:flex;flex-direction:column;gap:4px"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" checked disabled style="accent-color:var(--color-accent)"/>Done task</label><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" disabled/>Pending task</label></div>`,
       command: ({ editor, range }) => {
-        editor
-          .chain()
-          .focus()
-          .deleteRange(range)
-          .toggleTaskList()
-          .run();
+        editor.chain().focus().deleteRange(range).toggleTaskList().run();
       },
     },
+    {
+      title: "Toggle List",
+      description: "Collapsible toggle block",
+      icon: "chevronRight",
+      group: "Lists",
+      preview: `<details open style="border:1px solid var(--color-border);border-radius:6px;padding:8px"><summary style="cursor:pointer;font-weight:500">Toggle heading</summary><p style="margin:4px 0 0;opacity:0.7">Hidden content revealed on click</p></details>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setDetails().run();
+      },
+    },
+
+    // ── Blocks ───────────────────────────────────────
     {
       title: "Quote",
       description: "Blockquote for emphasis",
       icon: "quote",
-      group: "Basic",
+      group: "Blocks",
+      preview: `<blockquote style="border-left:3px solid var(--color-accent);padding-left:12px;margin:0;font-style:italic;opacity:0.8">"The best way to predict the future is to create it."</blockquote>`,
       command: ({ editor, range }) => {
-        editor
-          .chain()
-          .focus()
-          .deleteRange(range)
-          .setBlockquote()
-          .run();
+        editor.chain().focus().deleteRange(range).setBlockquote().run();
+      },
+    },
+    {
+      title: "Callout",
+      description: "Highlighted info with emoji",
+      icon: "megaphone",
+      group: "Blocks",
+      preview: `<div style="display:flex;gap:8px;padding:10px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border)"><span style="font-size:1.25rem">💡</span><span style="opacity:0.8">Highlight important information</span></div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setCallout({ emoji: "💡" }).run();
       },
     },
     {
       title: "Divider",
       description: "Horizontal separator line",
       icon: "minus",
-      group: "Basic",
+      group: "Blocks",
+      preview: `<hr style="border:none;border-top:1px solid var(--color-border);margin:8px 0"/>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setHorizontalRule().run();
+      },
+    },
+    {
+      title: "Table",
+      description: "Add a table with rows and columns",
+      icon: "table",
+      group: "Blocks",
+      preview: `<table style="border-collapse:collapse;width:100%"><tr><th style="border:1px solid var(--color-border);padding:4px 8px;background:var(--color-surface);text-align:left;font-size:12px">Header</th><th style="border:1px solid var(--color-border);padding:4px 8px;background:var(--color-surface);text-align:left;font-size:12px">Header</th></tr><tr><td style="border:1px solid var(--color-border);padding:4px 8px;font-size:12px">Cell</td><td style="border:1px solid var(--color-border);padding:4px 8px;font-size:12px">Cell</td></tr></table>`,
       command: ({ editor, range }) => {
         editor
           .chain()
           .focus()
           .deleteRange(range)
-          .setHorizontalRule()
+          .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
           .run();
       },
     },
@@ -147,13 +157,9 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       description: "Syntax-highlighted code",
       icon: "codeXml",
       group: "Media",
+      preview: `<pre style="background:var(--color-bg-secondary);border-radius:6px;padding:8px;font-size:12px;font-family:monospace;margin:0;border:1px solid var(--color-border)"><code>function hello() {\n  return "world";\n}</code></pre>`,
       command: ({ editor, range }) => {
-        editor
-          .chain()
-          .focus()
-          .deleteRange(range)
-          .setCodeBlock()
-          .run();
+        editor.chain().focus().deleteRange(range).setCodeBlock().run();
       },
     },
     {
@@ -161,14 +167,50 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       description: "Embed an image from URL",
       icon: "image",
       group: "Media",
+      preview: `<div style="display:flex;align-items:center;justify-content:center;height:60px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">🖼️ Image preview</span></div>`,
       command: ({ editor, range }) => {
         const url = window.prompt("Image URL:");
+        if (url) {
+          editor.chain().focus().deleteRange(range).setImage({ src: url }).run();
+        }
+      },
+    },
+    {
+      title: "Video",
+      description: "Embed a video from URL",
+      icon: "video",
+      group: "Media",
+      preview: `<div style="display:flex;align-items:center;justify-content:center;height:60px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">▶️ Video embed</span></div>`,
+      command: ({ editor, range }) => {
+        const url = window.prompt("Video URL (YouTube, Vimeo, etc.):");
         if (url) {
           editor
             .chain()
             .focus()
             .deleteRange(range)
-            .setImage({ src: url })
+            .insertContent(
+              `<div data-type="video"><iframe src="${url}" frameborder="0" allowfullscreen style="width:100%;aspect-ratio:16/9;border-radius:8px"></iframe></div>`,
+            )
+            .run();
+        }
+      },
+    },
+    {
+      title: "Audio",
+      description: "Embed an audio file",
+      icon: "music",
+      group: "Media",
+      preview: `<div style="display:flex;align-items:center;justify-content:center;height:40px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">🎵 Audio player</span></div>`,
+      command: ({ editor, range }) => {
+        const url = window.prompt("Audio URL:");
+        if (url) {
+          editor
+            .chain()
+            .focus()
+            .deleteRange(range)
+            .insertContent(
+              `<audio controls src="${url}" style="width:100%;border-radius:8px"></audio>`,
+            )
             .run();
         }
       },
@@ -180,11 +222,28 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       description: "Create a nested child page",
       icon: "filePlus",
       group: "Advanced",
+      preview: `<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border)"><span>📄</span><span style="font-size:13px">Untitled page</span></div>`,
       command: ({ editor, range }) => {
-        // This is handled specially in the SlashMenu component
-        // We delete the slash command text and dispatch a custom event
         editor.chain().focus().deleteRange(range).run();
         window.dispatchEvent(new CustomEvent("motion:create-subpage"));
+      },
+    },
+    {
+      title: "Link to Page",
+      description: "Link to an existing page",
+      icon: "link",
+      group: "Advanced",
+      preview: `<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border)"><span>🔗</span><span style="font-size:13px;text-decoration:underline">Linked page</span></div>`,
+      command: ({ editor, range }) => {
+        const url = window.prompt("Page link URL:");
+        if (url) {
+          editor
+            .chain()
+            .focus()
+            .deleteRange(range)
+            .insertContent(`<a href="${url}">${url}</a>`)
+            .run();
+        }
       },
     },
   ];
