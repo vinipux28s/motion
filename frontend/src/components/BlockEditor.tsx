@@ -38,6 +38,7 @@ import { cn } from "@/lib/utils";
 import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
 import { TableToolbar } from "./TableToolbar";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { PageHeader } from "./PageHeader";
 import { toast } from "@/components/ui/toaster";
 import { htmlToMarkdown } from "@/lib/markdown-export";
@@ -326,6 +327,22 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         attributes: {
           class: "tiptap-editor",
           spellcheck: "true",
+        },
+        handleClick: (_view, _pos, event) => {
+          // Open links in system browser on Ctrl/Cmd+Click
+          const target = event.target as HTMLElement;
+          const link = target.closest("a");
+          if (link && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            const href = link.getAttribute("href");
+            if (href) {
+              openUrl(href).catch((err) =>
+                console.error("Failed to open URL:", err),
+              );
+            }
+            return true;
+          }
+          return false;
         },
         handlePaste: (view, event) => {
           const items = event.clipboardData?.items;

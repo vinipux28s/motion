@@ -80,10 +80,15 @@
   text-underline-offset: 3px;
   text-decoration-color: rgba(124, 58, 237, 0.3);
   transition: text-decoration-color 0.15s;
+  cursor: text;
 }
 .tiptap-editor a:hover,
 .tiptap-editor .editor-link:hover {
   text-decoration-color: var(--color-accent);
+}
+/* Ctrl/Cmd-held: show pointer to hint "click to open" */
+:root:has(body) .tiptap-editor a {
+  /* JS handles open via handleClick when ctrlKey/metaKey is held */
 }
 
 /* ── Code ────────────────────────────────────────────────── */
