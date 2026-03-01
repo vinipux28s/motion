@@ -375,7 +375,20 @@ export function Sidebar() {
 
   useEffect(() => {
     if (activeWorkspaceId) {
-      loadPages(activeWorkspaceId);
+      loadPages(activeWorkspaceId).then(() => {
+        // Restore last visited page on mount
+        const { activePageId, openPage } = useBlockStore.getState();
+        if (activePageId) return; // Already has a page open
+        try {
+          const saved = localStorage.getItem('motion-last-page');
+          if (saved) {
+            const { workspaceId, pageId } = JSON.parse(saved);
+            if (workspaceId === activeWorkspaceId && pageId) {
+              openPage(workspaceId, pageId);
+            }
+          }
+        } catch { /* ignore parse errors */ }
+      });
     }
   }, [activeWorkspaceId, loadPages]);
 

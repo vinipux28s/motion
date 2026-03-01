@@ -117,6 +117,8 @@ export const useBlockStore = create<BlockState>((set, get) => ({
 
   openPage: async (workspaceId: string, pageId: string) => {
     set({ activePageId: pageId, isLoading: true });
+    // Persist last visited page
+    localStorage.setItem('motion-last-page', JSON.stringify({ workspaceId, pageId }));
     try {
       const children = await bridge.getBlocks(workspaceId, pageId);
       const blocks = new Map(get().blocks);
