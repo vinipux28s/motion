@@ -21,7 +21,7 @@ import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
 import { common, createLowlight } from "lowlight";
 import { Callout } from "@/extensions/callout";
-import { Details, DetailsSummary, DetailsContent } from "@/extensions/details";
+import { Details, DetailsSummary, DetailsContent } from "@/extensions/details.tsx";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock } from "lucide-react";
 import {
