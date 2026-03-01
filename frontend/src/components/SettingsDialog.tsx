@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
   Settings,
@@ -8,6 +8,7 @@ import {
   Monitor,
   Moon,
   Sun,
+  RotateCcw,
 } from "lucide-react";
 import {
   Dialog,
@@ -16,8 +17,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { Kbd } from "@/components/ui/kbd";
 import { useUIStore } from "@/stores/ui-store";
+import {
+  useShortcutStore,
+  formatBinding,
+  type ShortcutId,
+  type KeyBinding,
+} from "@/stores/shortcut-store";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -31,21 +37,6 @@ const tabs: { id: SettingsTab; label: string; icon: React.ElementType }[] = [
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
   { id: "about", label: "About", icon: Info },
-];
-
-const shortcuts = [
-  { keys: ["⌘", "N"], description: "New page" },
-  { keys: ["⌘", "K"], description: "Command palette" },
-  { keys: ["⌘", "\\"], description: "Focus editor" },
-  { keys: ["⌘", "."], description: "Toggle sidebar" },
-  { keys: ["⌘", "↑"], description: "Previous page" },
-  { keys: ["⌘", "↓"], description: "Next page" },
-  { keys: ["⌘", "B"], description: "Bold" },
-  { keys: ["⌘", "I"], description: "Italic" },
-  { keys: ["⌘", "U"], description: "Underline" },
-  { keys: ["⌘", "E"], description: "Code" },
-  { keys: ["⌘", "Shift", "H"], description: "Highlight" },
-  { keys: ["⌘", "Shift", "S"], description: "Strikethrough" },
 ];
 
 export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
@@ -193,25 +184,75 @@ function AppearanceTab() {
 }
 
 function ShortcutsTab() {
+  const { shortcuts, updateBinding, resetToDefaults } = useShortcutStore();
+  const [editingId, setEditingId] = useState<ShortcutId | null>(null);
+  const [listeningKeys, setListeningKeys] = useState<string | null>(null);
+
+  const handleStartEdit = useCallback((id: ShortcutId) => {
+    setEditingId(id);
+    setListeningKeys("Press a key combo...");
+
+    const handler = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Ignore modifier-only presses
+      if (["Control", "Meta", "Shift", "Alt"].includes(e.key)) return;
+
+      const binding: KeyBinding = {
+        key: e.key,
+        ctrl: e.ctrlKey || e.metaKey || undefined,
+        shift: e.shiftKey || undefined,
+        alt: e.altKey || undefined,
+      };
+
+      updateBinding(id, binding);
+      setEditingId(null);
+      setListeningKeys(null);
+      window.removeEventListener("keydown", handler);
+    };
+
+    // Small delay to avoid capturing the click event
+    setTimeout(() => window.addEventListener("keydown", handler), 50);
+  }, [updateBinding]);
+
   return (
     <div className="space-y-1">
-      <p className="text-xs text-[var(--color-text-tertiary)] mb-4">
-        Keyboard shortcuts for common actions. On Windows, ⌘ is Ctrl.
-      </p>
-      {shortcuts.map((shortcut, i) => (
+      <div className="flex items-center justify-between mb-4">
+        <p className="text-xs text-[var(--color-text-tertiary)]">
+          Click a shortcut to rebind. On Windows, ⌘ is Ctrl.
+        </p>
+        <button
+          onClick={resetToDefaults}
+          className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)]
+                     hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+        >
+          <RotateCcw size={12} />
+          Reset
+        </button>
+      </div>
+      {shortcuts.map((shortcut) => (
         <div
-          key={i}
+          key={shortcut.id}
           className="flex items-center justify-between rounded-lg px-3 py-2 text-sm
                      hover:bg-[var(--color-surface)] transition-colors"
         >
           <span className="text-[var(--color-text-secondary)]">
-            {shortcut.description}
+            {shortcut.label}
           </span>
-          <div className="flex items-center gap-1">
-            {shortcut.keys.map((key, j) => (
-              <Kbd key={j}>{key}</Kbd>
-            ))}
-          </div>
+          <button
+            onClick={() => handleStartEdit(shortcut.id)}
+            className={cn(
+              "px-2 py-0.5 rounded-md text-xs font-mono transition-colors cursor-pointer",
+              editingId === shortcut.id
+                ? "bg-[var(--color-accent-muted)] text-[var(--color-accent)] border border-[var(--color-accent)]"
+                : "bg-[var(--color-surface)] text-[var(--color-text-tertiary)] border border-[var(--color-border)] hover:border-[var(--color-border-hover)]",
+            )}
+          >
+            {editingId === shortcut.id
+              ? listeningKeys
+              : formatBinding(shortcut.binding)}
+          </button>
         </div>
       ))}
     </div>

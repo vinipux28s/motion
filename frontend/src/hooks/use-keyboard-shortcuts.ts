@@ -1,16 +1,7 @@
 import { useEffect, useCallback, useRef } from "react";
 import { useBlockStore } from "@/stores/block-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
-
-interface ShortcutAction {
-  key: string;
-  ctrl?: boolean;
-  shift?: boolean;
-  alt?: boolean;
-  action: () => void;
-  /** If true, fires even when an input/textarea/contenteditable is focused */
-  global?: boolean;
-}
+import { useShortcutStore, matchesBinding } from "@/stores/shortcut-store";
 
 /**
  * Registers global keyboard shortcuts for the application.
@@ -19,6 +10,7 @@ interface ShortcutAction {
 export function useKeyboardShortcuts() {
   useWorkspaceStore((s) => s.activeWorkspaceId); // subscribe to rerender
   const { createBlock, openPage, pages, activePageId } = useBlockStore();
+  const shortcuts = useShortcutStore((s) => s.shortcuts);
 
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
@@ -66,38 +58,18 @@ export function useKeyboardShortcuts() {
   );
 
   useEffect(() => {
-    const shortcuts: ShortcutAction[] = [
-      // ⌘N — New page
-      {
-        key: "n",
-        ctrl: true,
-        action: handleCreatePage,
-        global: true,
-      },
-      // ⌘↑ / ⌘↓ — Navigate pages
-      {
-        key: "ArrowUp",
-        ctrl: true,
-        action: () => handleNavigatePages(-1),
-        global: true,
-      },
-      {
-        key: "ArrowDown",
-        ctrl: true,
-        action: () => handleNavigatePages(1),
-        global: true,
-      },
-      // ⌘\ — Focus editor (blur sidebar)
-      {
-        key: "\\",
-        ctrl: true,
+    const actionMap: Record<string, { action: () => void; global: boolean }> = {
+      newPage: { action: handleCreatePage, global: true },
+      prevPage: { action: () => handleNavigatePages(-1), global: true },
+      nextPage: { action: () => handleNavigatePages(1), global: true },
+      focusEditor: {
         action: () => {
           const editor = document.querySelector<HTMLElement>(".ProseMirror");
           editor?.focus();
         },
         global: true,
       },
-    ];
+    };
 
     const handler = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -107,18 +79,14 @@ export function useKeyboardShortcuts() {
         target.isContentEditable;
 
       for (const shortcut of shortcuts) {
-        const ctrlMatch = shortcut.ctrl
-          ? e.ctrlKey || e.metaKey
-          : !e.ctrlKey && !e.metaKey;
-        const shiftMatch = shortcut.shift ? e.shiftKey : !e.shiftKey;
-        const altMatch = shortcut.alt ? e.altKey : !e.altKey;
-        const keyMatch = e.key.toLowerCase() === shortcut.key.toLowerCase();
-
-        if (ctrlMatch && shiftMatch && altMatch && keyMatch) {
+        if (matchesBinding(e, shortcut.binding)) {
+          const mapped = actionMap[shortcut.id];
+          if (!mapped) continue; // Editor-handled shortcuts (bold, etc.)
           if (!shortcut.global && isInputFocused) continue;
+
           e.preventDefault();
           e.stopPropagation();
-          shortcut.action();
+          mapped.action();
           return;
         }
       }
@@ -126,5 +94,5 @@ export function useKeyboardShortcuts() {
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [handleCreatePage, handleNavigatePages]);
+  }, [handleCreatePage, handleNavigatePages, shortcuts]);
 }
