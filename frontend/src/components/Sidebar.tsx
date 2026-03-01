@@ -16,6 +16,7 @@ import { Wifi, WifiOff, Loader2, Plus,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
+import { useFavoritesStore } from "@/stores/favorites-store";
 import { cn } from "@/lib/utils";
 import type { Block, BlockProperties } from "@/types";
 import {
@@ -109,6 +110,8 @@ function PageTreeItem({
   onCreateSubPage,
 }: PageTreeItemProps) {
   const { childPages, expandedLoaded, loadChildPages } = useBlockStore();
+  const { favorites, toggleFavorite } = useFavoritesStore();
+  const isFav = favorites.has(page.id);
   const isExpanded = expandedIds[page.id] ?? false;
   const children = childPages.get(page.id) ?? [];
   const hasLoadedChildren = expandedLoaded.has(page.id);
@@ -223,9 +226,9 @@ function PageTreeItem({
                     <Pencil size={14} />
                     <span>Rename</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem>
-                    <Star size={14} />
-                    <span>Add to favorites</span>
+                  <DropdownMenuItem onClick={() => toggleFavorite(page.id)}>
+                    <Star size={14} className={isFav ? 'fill-yellow-400 text-yellow-400' : ''} />
+                    <span>{isFav ? 'Remove from favorites' : 'Add to favorites'}</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -258,9 +261,9 @@ function PageTreeItem({
             <Pencil size={14} />
             <span>Rename</span>
           </ContextMenuItem>
-          <ContextMenuItem>
-            <Star size={14} />
-            <span>Add to favorites</span>
+          <ContextMenuItem onClick={() => toggleFavorite(page.id)}>
+            <Star size={14} className={isFav ? 'fill-yellow-400 text-yellow-400' : ''} />
+            <span>{isFav ? 'Remove from favorites' : 'Add to favorites'}</span>
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem
@@ -492,6 +495,8 @@ export function Sidebar() {
   );
 
   const displayItems = searchQuery.trim() ? searchResults : pages;
+  const { favorites } = useFavoritesStore();
+  const favoritePages = displayItems.filter((p) => favorites.has(p.id));
 
   return (
     <TooltipProvider delayDuration={400}>
@@ -585,6 +590,36 @@ export function Sidebar() {
             />
           </div>
         </div>
+
+        {/* ── Section: Favorites ─────────────────────────────── */}
+        {favoritePages.length > 0 && (
+          <div className="flex flex-col px-2 pb-1">
+            <div className="flex items-center px-1 py-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
+                Favorites
+              </span>
+            </div>
+            <AnimatePresence initial={false}>
+              {favoritePages.map((page) => (
+                <PageTreeItem
+                  key={`fav-${page.id}`}
+                  page={page}
+                  depth={0}
+                  activePageId={activePageId}
+                  activeWorkspaceId={activeWorkspaceId}
+                  hoveredPageId={hoveredPageId}
+                  setHoveredPageId={setHoveredPageId}
+                  expandedIds={expandedIds}
+                  toggleExpanded={toggleExpanded}
+                  onOpen={handleOpen}
+                  onDelete={handleDeletePage}
+                  onDuplicate={handleDuplicatePage}
+                  onCreateSubPage={(parentId) => handleCreatePage(parentId)}
+                />
+              ))}
+            </AnimatePresence>
+          </div>
+        )}
 
         {/* ── Section: Pages ────────────────────────────────── */}
         <div className="flex-1 flex flex-col overflow-hidden">
