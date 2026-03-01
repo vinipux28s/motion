@@ -6,6 +6,7 @@ import { useState, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ImagePlus, Smile, X, Trash2, GripHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { EmojiPicker } from "@/components/EmojiPicker";
 
 interface PageHeaderProps {
   emoji?: string;
@@ -15,15 +16,6 @@ interface PageHeaderProps {
   onCoverChange: (cover: string | undefined) => void;
   onCoverYPositionChange?: (y: number) => void;
 }
-
-const EMOJI_LIST = [
-  "📄", "📝", "📋", "📌", "📎", "🔖", "📚", "📓", "📔", "📒",
-  "🗂️", "📁", "💼", "🎯", "🚀", "💡", "⭐", "🔥", "✨", "💎",
-  "🎨", "🎭", "🎬", "🎵", "🎮", "🏆", "🌟", "🌈", "🌍", "🌙",
-  "🔬", "🔭", "💻", "📱", "⚙️", "🔧", "🛠️", "🧩", "🧪", "📐",
-  "❤️", "💚", "💙", "💜", "🧡", "💛", "🤍", "🖤", "💖", "💝",
-  "🏠", "🏢", "🏫", "🏥", "🏪", "✈️", "🚗", "🚂", "⛵", "🏔️",
-];
 
 const COVER_GRADIENTS = [
   "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
@@ -217,34 +209,11 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
         {/* Emoji Picker Dropdown */}
         <AnimatePresence>
           {showEmojiPicker && (
-            <motion.div
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.12 }}
-              className="absolute z-50 mt-1 p-3 rounded-xl border border-[var(--color-border)]
-                         bg-[var(--color-surface-elevated)] shadow-lg backdrop-blur-xl"
-            >
-              <div className="grid grid-cols-10 gap-1 max-w-[320px]">
-                {EMOJI_LIST.map((e) => (
-                  <button
-                    key={e}
-                    className="w-8 h-8 flex items-center justify-center rounded-md
-                               hover:bg-[var(--color-surface-hover)] transition-colors cursor-pointer text-lg"
-                    onClick={() => handleEmojiSelect(e)}
-                  >
-                    {e}
-                  </button>
-                ))}
-              </div>
-              <button
-                onClick={() => onEmojiChange(undefined)}
-                className="mt-2 w-full text-xs text-[var(--color-text-tertiary)]
-                           hover:text-[var(--color-danger)] transition-colors cursor-pointer py-1"
-              >
-                Remove icon
-              </button>
-            </motion.div>
+            <EmojiPicker
+              onSelect={handleEmojiSelect}
+              onRemove={() => onEmojiChange(undefined)}
+              onClose={() => setShowEmojiPicker(false)}
+            />
           )}
         </AnimatePresence>
 
