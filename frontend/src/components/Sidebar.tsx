@@ -13,11 +13,14 @@ import { Wifi, WifiOff, Loader2, Plus,
   FilePlus,
   HardDrive,
   RotateCcw,
+  LayoutTemplate,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
 import { useFavoritesStore } from "@/stores/favorites-store";
 import { useTrashStore } from "@/stores/trash-store";
+import { TemplatePicker } from "@/components/TemplatePicker";
+import type { PageTemplate } from "@/lib/page-templates";
 import { cn } from "@/lib/utils";
 import type { Block, BlockProperties } from "@/types";
 import {
@@ -451,6 +454,7 @@ export function Sidebar() {
   const [isCreatingPage, setIsCreatingPage] = useState(false);
   const [hoveredPageId, setHoveredPageId] = useState<string | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useLocalStorage<Record<string, boolean>>(
     "sidebar-expanded-pages",
     {},
@@ -512,14 +516,20 @@ export function Sidebar() {
   );
 
   const handleCreatePage = useCallback(
-    async (parentId?: string | null) => {
+    async (parentId?: string | null, templateContent?: string, templateName?: string, templateEmoji?: string) => {
       if (!activeWorkspaceId || isCreatingPage) return;
       setIsCreatingPage(true);
       try {
+        const props: Record<string, unknown> = {
+          text: templateName || "Untitled",
+        };
+        if (templateContent) props.content = templateContent;
+        if (templateEmoji) props.emoji = templateEmoji;
+
         const page = await createBlock({
           parentId: parentId ?? null,
           type: "page",
-          properties: { text: "Untitled" },
+          properties: props,
           workspaceId: activeWorkspaceId,
         });
         openPage(activeWorkspaceId, page.id);
@@ -662,6 +672,16 @@ export function Sidebar() {
             <Search size={15} />
             <span className="flex-1 text-left">Search</span>
             <Kbd>⌘K</Kbd>
+          </button>
+          <button
+            onClick={() => setTemplatePickerOpen(true)}
+            className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm
+                       text-[var(--color-text-tertiary)]
+                       hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
+                       transition-colors duration-100 cursor-pointer"
+          >
+            <LayoutTemplate size={15} />
+            <span className="flex-1 text-left">Templates</span>
           </button>
         </div>
 
@@ -826,6 +846,15 @@ export function Sidebar() {
           />
         </DialogContent>
       </Dialog>
+
+      {/* ── Template Picker ──────────────────────────── */}
+      <TemplatePicker
+        open={templatePickerOpen}
+        onOpenChange={setTemplatePickerOpen}
+        onSelect={(tpl: PageTemplate) => {
+          handleCreatePage(null, tpl.content, tpl.name, tpl.emoji);
+        }}
+      />
     </TooltipProvider>
   );
 }
