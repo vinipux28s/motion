@@ -41,6 +41,8 @@ pub fn run() {
             commands::get_asset_path,
             commands::get_pending_syncs,
             commands::mark_synced,
+            commands::save_yjs_state,
+            commands::get_yjs_state,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

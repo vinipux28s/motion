@@ -477,6 +477,36 @@ pub async fn mark_synced(
     Ok(())
 }
 
+// ── Yjs state operations ──────────────────────────────────────────
+
+/// Save the full Yjs document state (binary) for a block/page.
+pub async fn save_yjs_state(
+    conn: &DatabaseConnection,
+    block_id: &str,
+    state: &[u8],
+) -> Result<bool, sea_orm::DbErr> {
+    let Some(row) = block::Entity::find_by_id(block_id).one(conn).await? else {
+        return Ok(false);
+    };
+
+    let now = now_str();
+    let mut active: block::ActiveModel = row.into();
+    active.yjs_state = Set(Some(state.to_vec()));
+    active.updated_at = Set(now);
+    active.update(conn).await?;
+
+    Ok(true)
+}
+
+/// Load the Yjs document state (binary) for a block/page.
+pub async fn get_yjs_state(
+    conn: &DatabaseConnection,
+    block_id: &str,
+) -> Result<Option<Vec<u8>>, sea_orm::DbErr> {
+    let row = block::Entity::find_by_id(block_id).one(conn).await?;
+    Ok(row.and_then(|r| r.yjs_state))
+}
+
 // ── FTS helper ────────────────────────────────────────────────────
 
 async fn update_fts(

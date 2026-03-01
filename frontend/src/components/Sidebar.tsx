@@ -1,7 +1,6 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useSyncExternalStore } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import {
-  Plus,
+import { Wifi, WifiOff, Loader2, Plus,
   Search,
   FileText,
   Settings,
@@ -43,6 +42,17 @@ import { Kbd } from "@/components/ui/kbd";
 import { useUIStore } from "@/stores/ui-store";
 import { toast } from "@/components/ui/toaster";
 import { useLocalStorage } from "@/hooks/use-local-storage";
+import { getSyncStatus, onSyncStatusChange, type SyncStatus } from "@/lib/sync-engine";
+
+// ── Sync status hook ───────────────────────────────────────────
+
+function useSyncStatus(): SyncStatus {
+  return useSyncExternalStore(
+    onSyncStatusChange,
+    getSyncStatus,
+    () => 'offline' as SyncStatus,
+  );
+}
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -271,6 +281,39 @@ function PageTreeItem({
           ))}
       </AnimatePresence>
     </>
+  );
+}
+
+// ── Sync Status Indicator ──────────────────────────────────────
+
+const SYNC_STATUS_CONFIG: Record<SyncStatus, { label: string; color: string; icon: 'wifi' | 'wifi-off' | 'loader' }> = {
+  online: { label: 'Synced', color: 'text-emerald-400', icon: 'wifi' },
+  connecting: { label: 'Connecting...', color: 'text-amber-400', icon: 'loader' },
+  offline: { label: 'Offline — changes saved locally', color: 'text-[var(--color-text-muted)]', icon: 'wifi-off' },
+  error: { label: 'Sync error', color: 'text-red-400', icon: 'wifi-off' },
+};
+
+function SyncIndicator() {
+  const status = useSyncStatus();
+  const cfg = SYNC_STATUS_CONFIG[status];
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div className={cn("flex items-center gap-2 px-2 py-1 text-xs rounded-md", cfg.color)}>
+          {cfg.icon === 'wifi' && <Wifi size={12} />}
+          {cfg.icon === 'wifi-off' && <WifiOff size={12} />}
+          {cfg.icon === 'loader' && <Loader2 size={12} className="animate-spin" />}
+          <span className="truncate">{cfg.label}</span>
+        </div>
+      </TooltipTrigger>
+      <TooltipContent side="right">
+        {status === 'online' && 'All changes synced to server'}
+        {status === 'connecting' && 'Establishing connection to server...'}
+        {status === 'offline' && 'Working offline — changes will sync when back online'}
+        {status === 'error' && 'Failed to connect — retrying automatically'}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -568,7 +611,7 @@ export function Sidebar() {
         </div>
 
         {/* ── Bottom section ────────────────────────────────── */}
-        <div className="border-t border-[var(--color-sidebar-border)] px-2 py-2">
+        <div className="border-t border-[var(--color-sidebar-border)] px-2 py-2 space-y-1">
           <Tooltip>
             <TooltipTrigger asChild>
               <button
@@ -588,6 +631,9 @@ export function Sidebar() {
               <Kbd className="ml-2">⌘N</Kbd>
             </TooltipContent>
           </Tooltip>
+
+          {/* Sync status indicator */}
+          <SyncIndicator />
         </div>
       </aside>
     </TooltipProvider>

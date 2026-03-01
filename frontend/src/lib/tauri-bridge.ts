@@ -109,3 +109,17 @@ export async function getPendingSyncs(): Promise<SyncQueueItem[]> {
 export async function markSynced(ids: number[]): Promise<void> {
   return invoke<void>('mark_synced', { ids });
 }
+
+// ── Yjs state commands ──────────────────────────────────────────
+
+export async function saveYjsState(blockId: string, state: Uint8Array): Promise<boolean> {
+  return invoke<boolean>('save_yjs_state', {
+    blockId,
+    state: Array.from(state),
+  });
+}
+
+export async function getYjsState(blockId: string): Promise<Uint8Array | null> {
+  const result = await invoke<number[] | null>('get_yjs_state', { blockId });
+  return result ? new Uint8Array(result) : null;
+}
