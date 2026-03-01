@@ -38,7 +38,6 @@ export const BlockHandle = Extension.create({
           menu.style.display = "none";
 
           let currentBlockPos: number | null = null;
-          let currentBlockNode: Node | null = null;
 
           function buildMenu() {
             menu.innerHTML = "";
@@ -136,10 +135,6 @@ export const BlockHandle = Extension.create({
                 break;
               }
               case "copy": {
-                const slice = state.doc.slice(
-                  currentBlockPos,
-                  currentBlockPos + node.nodeSize,
-                );
                 const html = editor.view.dom.querySelector(".ProseMirror")?.innerHTML;
                 if (html) {
                   // Simple: copy the text content
@@ -157,6 +152,7 @@ export const BlockHandle = Extension.create({
 
           // Append elements to the editor container
           function getEditorContainer() {
+            if (editor.isDestroyed || !editor.view) return null;
             return editor.view.dom.parentElement;
           }
 
@@ -174,6 +170,7 @@ export const BlockHandle = Extension.create({
 
           // Track mouse movement to show/hide handle
           const handleMouseMove = (event: MouseEvent) => {
+            if (editor.isDestroyed || !editor.view) return;
             const { view } = editor;
             const editorRect = view.dom.getBoundingClientRect();
             const pos = view.posAtCoords({ left: editorRect.left + 10, top: event.clientY });
@@ -193,7 +190,6 @@ export const BlockHandle = Extension.create({
               }
 
               currentBlockPos = blockPos;
-              currentBlockNode = blockNode as unknown as Node;
 
               // Get DOM position of the block
               const domNode = view.nodeDOM(blockPos);
@@ -220,6 +216,7 @@ export const BlockHandle = Extension.create({
           };
 
           handle.addEventListener("click", (e) => {
+            if (editor.isDestroyed || !editor.view) return;
             e.preventDefault();
             e.stopPropagation();
             const rect = handle.getBoundingClientRect();
@@ -236,14 +233,19 @@ export const BlockHandle = Extension.create({
             }
           };
 
-          editor.view.dom.addEventListener("mousemove", handleMouseMove);
-          editor.view.dom.addEventListener("mouseleave", handleMouseLeave);
+          const viewDom = editor.view ? editor.view.dom : null;
+          if (viewDom) {
+            viewDom.addEventListener("mousemove", handleMouseMove);
+            viewDom.addEventListener("mouseleave", handleMouseLeave);
+          }
           document.addEventListener("mousedown", handleDocClick);
 
           return {
             destroy() {
-              editor.view.dom.removeEventListener("mousemove", handleMouseMove);
-              editor.view.dom.removeEventListener("mouseleave", handleMouseLeave);
+              if (viewDom) {
+                viewDom.removeEventListener("mousemove", handleMouseMove);
+                viewDom.removeEventListener("mouseleave", handleMouseLeave);
+              }
               document.removeEventListener("mousedown", handleDocClick);
               handle.remove();
               menu.remove();

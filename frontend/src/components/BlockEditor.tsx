@@ -288,82 +288,84 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     [page, pageId, updateBlock]
   );
 
+  const extensions = useMemo(() => [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3] },
+      codeBlock: false, // replaced by CodeBlockLowlight
+    }),
+    Placeholder.configure({
+      placeholder: ({ node }) => {
+        if (node.type.name === "heading") return "Heading";
+        return "Type '/' for commands...";
+      },
+    }),
+    Underline,
+    Link.configure({
+      openOnClick: false,
+      HTMLAttributes: { class: "editor-link" },
+    }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Image.configure({ inline: false, allowBase64: false }),
+    Highlight.configure({ multicolor: true }),
+    Typography,
+    TextStyle,
+    Color,
+    Superscript,
+    Subscript,
+    CodeBlockLowlight.extend({
+      renderHTML({ node, HTMLAttributes }) {
+        return [
+          "pre",
+          mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
+            "data-language": node.attrs.language || "plain",
+          }),
+          [
+            "code",
+            {
+              class: node.attrs.language
+                ? this.options.languageClassPrefix + node.attrs.language
+                : null,
+            },
+            0,
+          ],
+        ];
+      },
+    }).configure({
+      lowlight: createLowlight(common),
+    }),
+    Table.configure({
+      resizable: true,
+      HTMLAttributes: { class: "editor-table" },
+    }),
+    TableRow,
+    TableCell,
+    TableHeader,
+    Callout,
+    Details,
+    DetailsSummary,
+    DetailsContent,
+    BlockHandle,
+    Audio,
+    Columns,
+    Column,
+    WebBookmark,
+    FileBlock,
+    MathBlock,
+    Embed,
+    Comment,
+    SlashCommands.configure({
+      suggestion: {
+        items: ({ query }: { query: string }) =>
+          filterSlashItems(getSlashCommandItems(), query),
+        render: createSlashMenuRenderer,
+      },
+    }),
+  ], []);
+
   const editor = useEditor(
     {
-      extensions: [
-        StarterKit.configure({
-          heading: { levels: [1, 2, 3] },
-          codeBlock: false, // replaced by CodeBlockLowlight
-        }),
-        Placeholder.configure({
-          placeholder: ({ node }) => {
-            if (node.type.name === "heading") return "Heading";
-            return "Type '/' for commands...";
-          },
-        }),
-        Underline,
-        Link.configure({
-          openOnClick: false,
-          HTMLAttributes: { class: "editor-link" },
-        }),
-        TaskList,
-        TaskItem.configure({ nested: true }),
-        Image.configure({ inline: false, allowBase64: false }),
-        Highlight.configure({ multicolor: true }),
-        Typography,
-        TextStyle,
-        Color,
-        Superscript,
-        Subscript,
-        CodeBlockLowlight.extend({
-          renderHTML({ node, HTMLAttributes }) {
-            return [
-              "pre",
-              mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
-                "data-language": node.attrs.language || "plain",
-              }),
-              [
-                "code",
-                {
-                  class: node.attrs.language
-                    ? this.options.languageClassPrefix + node.attrs.language
-                    : null,
-                },
-                0,
-              ],
-            ];
-          },
-        }).configure({
-          lowlight: createLowlight(common),
-        }),
-        Table.configure({
-          resizable: true,
-          HTMLAttributes: { class: "editor-table" },
-        }),
-        TableRow,
-        TableCell,
-        TableHeader,
-        Callout,
-        Details,
-        DetailsSummary,
-        DetailsContent,
-        BlockHandle,
-        Audio,
-        Columns,
-        Column,
-        WebBookmark,
-        FileBlock,
-        MathBlock,
-        Embed,
-        Comment,
-        SlashCommands.configure({
-          suggestion: {
-            items: ({ query }: { query: string }) =>
-              filterSlashItems(getSlashCommandItems(), query),
-            render: createSlashMenuRenderer,
-          },
-        }),
-      ],
+      extensions,
       content: (pageProps.content as string) || "<p></p>",
       editorProps: {
         attributes: {

@@ -29,9 +29,13 @@ export function CommentsPanel({
   open,
   onClose,
 }: CommentsPanelProps) {
-  const threads = useCommentStore((s) => s.getThreadsForPage(pageId));
+  const threadsMap = useCommentStore((s) => s.threads);
   const activeThreadId = useCommentStore((s) => s.activeThreadId);
   const setActiveThread = useCommentStore((s) => s.setActiveThread);
+
+  const threads = Array.from(threadsMap.values())
+    .filter((t) => t.pageId === pageId)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   const openThreads = threads.filter((t) => !t.resolved);
   const resolvedThreads = threads.filter((t) => t.resolved);
