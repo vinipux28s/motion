@@ -32,7 +32,7 @@
 .tiptap-editor .ProseMirror .is-empty::before {
   content: attr(data-placeholder);
   float: left;
-  color: var(--color-text-muted);
+  color: var(--color-text-tertiary);
   pointer-events: none;
   height: 0;
 }
@@ -94,7 +94,7 @@
   padding: 0.15em 0.4em;
   font-family: var(--font-mono);
   font-size: 0.875em;
-  color: var(--color-accent);
+  color: #c084fc;
 }
 
 .tiptap-editor pre {
@@ -143,11 +143,28 @@
   padding-left: 1.5rem;
   margin: 0.5rem 0;
 }
+.tiptap-editor ul > li {
+  list-style-type: disc;
+}
+.tiptap-editor ul > li > ul > li {
+  list-style-type: circle;
+}
+.tiptap-editor ul > li > ul > li > ul > li {
+  list-style-type: square;
+}
+.tiptap-editor ol > li {
+  list-style-type: decimal;
+}
 .tiptap-editor li {
   margin: 0.25rem 0;
 }
 .tiptap-editor li p {
   margin: 0;
+}
+/* Nested block content inside list items */
+.tiptap-editor li > .node-view-content,
+.tiptap-editor li > div {
+  width: 100%;
 }
 
 /* ── Task list ───────────────────────────────────────────── */
@@ -159,20 +176,26 @@
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
+  list-style: none;
 }
 .tiptap-editor ul[data-type="taskList"] li > label {
-  margin-top: 0.25rem;
+  margin-top: 0.3rem;
+  flex-shrink: 0;
 }
 .tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"] {
   appearance: none;
-  width: 16px;
-  height: 16px;
-  border: 1.5px solid var(--color-border);
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-text-tertiary);
   border-radius: 4px;
   background: transparent;
   cursor: pointer;
   transition: all 0.15s;
   position: relative;
+  display: block;
+}
+.tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"]:hover {
+  border-color: var(--color-accent);
 }
 .tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"]:checked {
   background: var(--color-accent);
@@ -183,15 +206,71 @@
   position: absolute;
   top: 2px;
   left: 5px;
-  width: 4px;
-  height: 7px;
+  width: 5px;
+  height: 8px;
   border: solid white;
-  border-width: 0 1.5px 1.5px 0;
+  border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
 .tiptap-editor ul[data-type="taskList"] li[data-checked="true"] > div > p {
   text-decoration: line-through;
-  color: var(--color-text-muted);
+  color: var(--color-text-tertiary);
+}
+
+/* ── Toggle list (details/summary) ───────────────────────── */
+.tiptap-editor details {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 0;
+  margin: 0.5rem 0;
+  background: var(--color-bg-secondary);
+}
+.tiptap-editor details summary {
+  cursor: pointer;
+  padding: 0.625rem 0.75rem;
+  font-weight: 500;
+  color: var(--color-text);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  user-select: none;
+}
+.tiptap-editor details summary::before {
+  content: "▶";
+  font-size: 0.625rem;
+  transition: transform 0.15s;
+  color: var(--color-text-tertiary);
+}
+.tiptap-editor details[open] summary::before {
+  transform: rotate(90deg);
+}
+.tiptap-editor details > div {
+  padding: 0 0.75rem 0.625rem;
+}
+
+/* ── Callout ─────────────────────────────────────────────── */
+.tiptap-editor div[data-type="callout"] {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: 8px;
+  margin: 0.75rem 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+.tiptap-editor div[data-type="callout"] .callout-emoji {
+  font-size: 1.25rem;
+  flex-shrink: 0;
+  line-height: 1.5;
+  user-select: none;
+}
+.tiptap-editor div[data-type="callout"] .callout-content {
+  flex: 1;
+  min-width: 0;
+}
+.tiptap-editor div[data-type="callout"] .callout-content p {
+  margin: 0;
 }
 
 /* ── Image ───────────────────────────────────────────────── */
@@ -211,6 +290,8 @@
   border-collapse: collapse;
   width: 100%;
   margin: 1rem 0;
+  border-radius: 8px;
+  overflow: hidden;
 }
 .tiptap-editor td,
 .tiptap-editor th {
@@ -218,9 +299,50 @@
   padding: 0.5rem 0.75rem;
   min-width: 80px;
   vertical-align: top;
+  color: var(--color-text);
 }
 .tiptap-editor th {
   background: var(--color-surface);
   font-weight: 600;
   text-align: left;
+  color: var(--color-text-secondary);
+}
+.tiptap-editor .selectedCell {
+  background: var(--color-accent-muted);
+}
+.tiptap-editor .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--color-accent);
+  cursor: col-resize;
+}
+
+/* ── Text colors ─────────────────────────────────────────── */
+.tiptap-editor [style*="color"] {
+  /* Ensure text color overrides are visible */
+}
+
+/* ── Emoji / cover bar ───────────────────────────────────── */
+.page-cover {
+  width: 100%;
+  height: 200px;
+  object-fit: cover;
+  border-radius: 0;
+}
+.page-emoji {
+  font-size: 4rem;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* ── Nested block support ────────────────────────────────── */
+.tiptap-editor .ProseMirror > * + * {
+  margin-top: 0.35rem;
+}
+.tiptap-editor li > * + * {
+  margin-top: 0.2rem;
 }
