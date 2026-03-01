@@ -35,6 +35,7 @@ import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
 import { PageHeader } from "./PageHeader";
 import { toast } from "@/components/ui/toaster";
+import { htmlToMarkdown } from "@/lib/markdown-export";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -342,6 +343,35 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
                 }}
               >
                 Copy as HTML
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  if (editor) {
+                    const md = htmlToMarkdown(editor.getHTML());
+                    navigator.clipboard.writeText(md);
+                    toast({ message: "Copied as Markdown", duration: 2000 });
+                  }
+                }}
+              >
+                Copy as Markdown
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  if (editor) {
+                    const title = (pageProps.text as string) || "Untitled";
+                    const md = `# ${title}\n\n` + htmlToMarkdown(editor.getHTML());
+                    const blob = new Blob([md], { type: "text/markdown" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `${title.replace(/[^a-zA-Z0-9 ]/g, "").trim() || "page"}.md`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    toast({ message: "Downloaded as .md file", duration: 2000 });
+                  }
+                }}
+              >
+                Export as Markdown
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
