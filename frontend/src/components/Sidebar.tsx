@@ -17,11 +17,13 @@ import { Wifi, WifiOff, Loader2, Plus,
   ChevronsLeft,
   Pin,
   PinOff,
+  Clock,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
 import { useFavoritesStore } from "@/stores/favorites-store";
 import { useTrashStore } from "@/stores/trash-store";
+import { useRecentsStore } from "@/stores/recents-store";
 import { TemplatePicker } from "@/components/TemplatePicker";
 import type { PageTemplate } from "@/lib/page-templates";
 import { cn } from "@/lib/utils";
@@ -616,6 +618,13 @@ export function Sidebar() {
   const displayItems = searchQuery.trim() ? searchResults : pages;
   const { favorites } = useFavoritesStore();
   const favoritePages = displayItems.filter((p) => favorites.has(p.id));
+  const { recentPageIds } = useRecentsStore();
+  // Resolve recent page IDs to Block objects (only non-favorite existing pages)
+  const recentPages = recentPageIds
+    .filter((id) => !favorites.has(id))
+    .map((id) => blocks.get(id))
+    .filter((b): b is Block => !!b && b.type === "page")
+    .slice(0, 5);
 
   return (
     <TooltipProvider delayDuration={400}>
@@ -781,6 +790,42 @@ export function Sidebar() {
                 />
               ))}
             </AnimatePresence>
+          </div>
+        )}
+
+        {/* ── Section: Recents ──────────────────────────────── */}
+        {recentPages.length > 0 && !searchQuery.trim() && (
+          <div className="flex flex-col px-2 pb-1">
+            <div className="flex items-center px-1 py-1.5">
+              <Clock size={11} className="mr-1.5 text-[var(--color-text-muted)]" />
+              <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
+                Recent
+              </span>
+            </div>
+            {recentPages.map((page) => {
+              const rEmoji = getPageEmoji(page);
+              const rTitle = getPageTitle(page);
+              const rActive = page.id === activePageId;
+              return (
+                <button
+                  key={`recent-${page.id}`}
+                  onClick={() => handleOpen(page.id)}
+                  className={cn(
+                    "flex items-center gap-2 rounded-lg px-2 py-1 text-sm text-left transition-colors duration-75 cursor-pointer",
+                    rActive
+                      ? "bg-[var(--color-sidebar-active)] text-[var(--color-text)]"
+                      : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-hover)]",
+                  )}
+                >
+                  {rEmoji ? (
+                    <span className="shrink-0 text-sm leading-none">{rEmoji}</span>
+                  ) : (
+                    <FileText size={14} className="shrink-0 text-[var(--color-text-muted)]" />
+                  )}
+                  <span className="flex-1 truncate">{rTitle}</span>
+                </button>
+              );
+            })}
           </div>
         )}
 

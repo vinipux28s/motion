@@ -33,6 +33,7 @@ import { createSlashMenuRenderer } from "@/extensions/slash-menu-renderer";
 
 import { useBlockStore } from "@/stores/block-store";
 import { usePageHistory } from "@/stores/page-history";
+import { useRecentsStore } from "@/stores/recents-store";
 import { cn } from "@/lib/utils";
 import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
@@ -175,9 +176,10 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const [showToc, setShowToc] = useState(false);
   const [locked, setLocked] = useState(false);
 
-  // Track page visits in history
+  // Track page visits in history + recents
   useEffect(() => {
     pageHistory.push(pageId);
+    useRecentsStore.getState().addRecent(pageId);
   }, [pageId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const page = blocks.get(pageId);
