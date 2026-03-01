@@ -227,6 +227,58 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           class: "tiptap-editor",
           spellcheck: "true",
         },
+        handlePaste: (view, event) => {
+          const items = event.clipboardData?.items;
+          if (!items) return false;
+
+          for (const item of Array.from(items)) {
+            if (item.type.startsWith("image/")) {
+              event.preventDefault();
+              const file = item.getAsFile();
+              if (!file) return false;
+
+              const reader = new FileReader();
+              reader.onload = (e) => {
+                const src = e.target?.result as string;
+                view.dispatch(
+                  view.state.tr.replaceSelectionWith(
+                    view.state.schema.nodes.image.create({ src })
+                  )
+                );
+              };
+              reader.readAsDataURL(file);
+              return true;
+            }
+          }
+          return false;
+        },
+        handleDrop: (view, event) => {
+          const files = event.dataTransfer?.files;
+          if (!files || files.length === 0) return false;
+
+          const file = files[0];
+          if (!file.type.startsWith("image/")) return false;
+
+          event.preventDefault();
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            const src = e.target?.result as string;
+            const pos = view.posAtCoords({
+              left: event.clientX,
+              top: event.clientY,
+            });
+            if (pos) {
+              view.dispatch(
+                view.state.tr.insert(
+                  pos.pos,
+                  view.state.schema.nodes.image.create({ src })
+                )
+              );
+            }
+          };
+          reader.readAsDataURL(file);
+          return true;
+        },
       },
       onUpdate: ({ editor }) => {
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
