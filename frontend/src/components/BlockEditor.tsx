@@ -11,6 +11,8 @@ import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
 import { TextStyle } from "@tiptap/extension-text-style";
 import Color from "@tiptap/extension-color";
+import Superscript from "@tiptap/extension-superscript";
+import Subscript from "@tiptap/extension-subscript";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import { mergeAttributes } from "@tiptap/core";
 import { Table } from "@tiptap/extension-table";
@@ -181,6 +183,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         Typography,
         TextStyle,
         Color,
+        Superscript,
+        Subscript,
         CodeBlockLowlight.extend({
           renderHTML({ node, HTMLAttributes }) {
             return [
