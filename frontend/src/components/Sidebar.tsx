@@ -305,6 +305,17 @@ function PageTreeItem({
               onCreateSubPage={onCreateSubPage}
             />
           ))}
+        {isExpanded && hasLoadedChildren && children.length === 0 && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="text-[11px] text-[var(--color-text-muted)] py-1 italic"
+            style={{ paddingLeft: `${24 + depth * 16}px` }}
+          >
+            No pages inside
+          </motion.div>
+        )}
       </AnimatePresence>
     </>
   );
