@@ -24,6 +24,11 @@ import { Callout } from "@/extensions/callout";
 import { Details, DetailsSummary, DetailsContent } from "@/extensions/details.tsx";
 import { BlockHandle } from "@/extensions/block-handle";
 import { Audio } from "@/extensions/audio";
+import { Columns, Column } from "@/extensions/columns";
+import { WebBookmark } from "@/extensions/web-bookmark";
+import { FileBlock } from "@/extensions/file-block";
+import { MathBlock } from "@/extensions/math-block";
+import { Embed } from "@/extensions/embed";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock } from "lucide-react";
 import {
@@ -318,6 +323,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         DetailsContent,
         BlockHandle,
         Audio,
+        Columns,
+        Column,
+        WebBookmark,
+        FileBlock,
+        MathBlock,
+        Embed,
         SlashCommands.configure({
           suggestion: {
             items: ({ query }: { query: string }) =>

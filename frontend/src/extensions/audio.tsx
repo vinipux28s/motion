@@ -76,14 +76,10 @@ export const Audio = Node.create({
   },
 });
 
-function AudioNodeView({
-  node,
-  deleteNode,
-}: {
-  node: { attrs: { src: string; title: string } };
-  deleteNode: () => void;
-}) {
-  const { src, title } = node.attrs;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function AudioNodeView(props: any) {
+  const { src, title } = props.node.attrs;
+  const deleteNode = props.deleteNode;
 
   return (
     <NodeViewWrapper>

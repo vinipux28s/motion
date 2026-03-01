@@ -446,3 +446,35 @@
   margin: 4px 8px;
   background: var(--color-border);
 }
+
+/* ── Columns layout ─────────────────────────── */
+.tiptap-editor div[data-type="columns"] {
+  display: grid;
+  gap: 16px;
+  margin: 8px 0;
+}
+.tiptap-editor div[data-type="column"] {
+  border: 1px dashed var(--color-border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  min-height: 40px;
+}
+.tiptap-editor div[data-type="column"]:focus-within {
+  border-color: var(--color-primary);
+}
+
+/* ── Web Bookmark ───────────────────────────── */
+.tiptap-editor div[data-type="webBookmark"] {
+  margin: 8px 0;
+}
+
+/* ── Math Block ─────────────────────────────── */
+.tiptap-editor div[data-type="mathBlock"] {
+  margin: 8px 0;
+}
+
+/* ── Embed ──────────────────────────────────── */
+.tiptap-editor div[data-type="embed"] {
+  margin: 8px 0;
+}
+

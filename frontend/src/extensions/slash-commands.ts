@@ -216,6 +216,77 @@ export function getSlashCommandItems(): SlashCommandItem[] {
 
     // ── Advanced ─────────────────────────────────────
     {
+      title: "2 Columns",
+      description: "Side-by-side column layout",
+      icon: "columns2",
+      group: "Layout",
+      preview: `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div style="border:1px dashed var(--color-border);border-radius:4px;padding:8px;font-size:11px;text-align:center;opacity:0.5">Column 1</div><div style="border:1px dashed var(--color-border);border-radius:4px;padding:8px;font-size:11px;text-align:center;opacity:0.5">Column 2</div></div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setColumns(2).run();
+      },
+    },
+    {
+      title: "3 Columns",
+      description: "Three-column layout",
+      icon: "columns3",
+      group: "Layout",
+      preview: `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px"><div style="border:1px dashed var(--color-border);border-radius:4px;padding:6px;font-size:10px;text-align:center;opacity:0.5">Col 1</div><div style="border:1px dashed var(--color-border);border-radius:4px;padding:6px;font-size:10px;text-align:center;opacity:0.5">Col 2</div><div style="border:1px dashed var(--color-border);border-radius:4px;padding:6px;font-size:10px;text-align:center;opacity:0.5">Col 3</div></div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setColumns(3).run();
+      },
+    },
+    {
+      title: "Web Bookmark",
+      description: "Save a link with preview",
+      icon: "bookmark",
+      group: "Media",
+      preview: `<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border)"><span>🔗</span><span style="font-size:12px">example.com — Link preview</span></div>`,
+      command: ({ editor, range }) => {
+        const url = window.prompt("URL:");
+        if (url) {
+          const domain = url.replace(/^https?:\/\//, "").split("/")[0];
+          editor.chain().focus().deleteRange(range).setWebBookmark({ url, title: domain }).run();
+        }
+      },
+    },
+    {
+      title: "File",
+      description: "Attach a file link",
+      icon: "file",
+      group: "Media",
+      preview: `<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border)"><span>📎</span><span style="font-size:12px">document.pdf</span></div>`,
+      command: ({ editor, range }) => {
+        const url = window.prompt("File URL:");
+        if (url) {
+          const name = url.split("/").pop() || "file";
+          editor.chain().focus().deleteRange(range).setFileBlock({ src: url, name }).run();
+        }
+      },
+    },
+    {
+      title: "Equation",
+      description: "Block math equation (LaTeX)",
+      icon: "sigma",
+      group: "Advanced",
+      preview: `<div style="text-align:center;padding:12px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border);font-family:serif;font-size:16px;font-style:italic">E = mc²</div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setMathBlock().run();
+      },
+    },
+    {
+      title: "Embed",
+      description: "Embed a website or widget",
+      icon: "globe",
+      group: "Media",
+      preview: `<div style="display:flex;align-items:center;justify-content:center;height:60px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">🌐 Website embed</span></div>`,
+      command: ({ editor, range }) => {
+        const url = window.prompt("Embed URL:");
+        if (url) {
+          editor.chain().focus().deleteRange(range).setEmbed({ src: url }).run();
+        }
+      },
+    },
+    {
       title: "Sub-page",
       description: "Create a nested child page",
       icon: "filePlus",
