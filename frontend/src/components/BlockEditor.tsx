@@ -11,6 +11,12 @@ import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal } from "lucide-react";
+import {
+  SlashCommands,
+  getSlashCommandItems,
+  filterSlashItems,
+} from "@/extensions/slash-commands";
+import { createSlashMenuRenderer } from "@/extensions/slash-menu-renderer";
 
 import { useBlockStore } from "@/stores/block-store";
 import type { BlockProperties } from "@/types";
@@ -108,6 +114,13 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         Image.configure({ inline: false, allowBase64: false }),
         Highlight.configure({ multicolor: false }),
         Typography,
+        SlashCommands.configure({
+          suggestion: {
+            items: ({ query }: { query: string }) =>
+              filterSlashItems(getSlashCommandItems(), query),
+            render: createSlashMenuRenderer,
+          },
+        }),
       ],
       content: (pageProps.content as string) || "<p></p>",
       editorProps: {

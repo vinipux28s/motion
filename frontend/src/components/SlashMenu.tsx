@@ -1,0 +1,219 @@
+/**
+ * SlashMenu — floating popup that appears when user types "/" in the editor.
+ * Renders a list of block types grouped by category with keyboard navigation.
+ */
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useLayoutEffect,
+  forwardRef,
+  useImperativeHandle,
+} from "react";
+import { createPortal } from "react-dom";
+import {
+  Type,
+  Heading1,
+  Heading2,
+  Heading3,
+  List,
+  ListOrdered,
+  CheckSquare,
+  Quote,
+  Minus,
+  CodeXml,
+  Image,
+  FilePlus,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import type { SlashCommandItem } from "@/extensions/slash-commands";
+
+const ICON_MAP: Record<string, React.ReactNode> = {
+  type: <Type size={18} />,
+  heading1: <Heading1 size={18} />,
+  heading2: <Heading2 size={18} />,
+  heading3: <Heading3 size={18} />,
+  list: <List size={18} />,
+  listOrdered: <ListOrdered size={18} />,
+  checkSquare: <CheckSquare size={18} />,
+  quote: <Quote size={18} />,
+  minus: <Minus size={18} />,
+  codeXml: <CodeXml size={18} />,
+  image: <Image size={18} />,
+  filePlus: <FilePlus size={18} />,
+};
+
+export interface SlashMenuRef {
+  onKeyDown: (event: KeyboardEvent) => boolean;
+}
+
+interface SlashMenuProps {
+  items: SlashCommandItem[];
+  command: (item: SlashCommandItem) => void;
+  clientRect?: (() => DOMRect | null) | null;
+}
+
+export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
+  ({ items, command, clientRect }, ref) => {
+    const [selectedIndex, setSelectedIndex] = useState(0);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const [position, setPosition] = useState<{ top: number; left: number }>({
+      top: 0,
+      left: 0,
+    });
+
+    // Reset selection when items change
+    useEffect(() => {
+      setSelectedIndex(0);
+    }, [items]);
+
+    // Position the menu relative to the cursor
+    useLayoutEffect(() => {
+      if (!clientRect) return;
+      const rect = typeof clientRect === "function" ? clientRect() : clientRect;
+      if (!rect) return;
+
+      const top = rect.bottom + 8;
+      const left = rect.left;
+
+      // Clamp to viewport
+      const menuWidth = 280;
+      const menuHeight = 340;
+      const clampedLeft = Math.min(
+        left,
+        window.innerWidth - menuWidth - 16,
+      );
+      const clampedTop =
+        top + menuHeight > window.innerHeight
+          ? rect.top - menuHeight - 8
+          : top;
+
+      setPosition({ top: clampedTop, left: Math.max(8, clampedLeft) });
+    }, [clientRect, items]);
+
+    // Scroll selected item into view
+    useEffect(() => {
+      const el = menuRef.current?.querySelector(
+        `[data-slash-index="${selectedIndex}"]`,
+      );
+      el?.scrollIntoView({ block: "nearest" });
+    }, [selectedIndex]);
+
+    const selectItem = useCallback(
+      (index: number) => {
+        const item = items[index];
+        if (item) command(item);
+      },
+      [items, command],
+    );
+
+    useImperativeHandle(ref, () => ({
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          setSelectedIndex((i) => (i <= 0 ? items.length - 1 : i - 1));
+          return true;
+        }
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          setSelectedIndex((i) => (i >= items.length - 1 ? 0 : i + 1));
+          return true;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          selectItem(selectedIndex);
+          return true;
+        }
+        if (event.key === "Escape") {
+          return true;
+        }
+        return false;
+      },
+    }));
+
+    if (items.length === 0) {
+      return createPortal(
+        <div
+          style={{ top: position.top, left: position.left }}
+          className="fixed z-[9999] w-[280px] rounded-xl border border-[var(--color-border)]
+                     bg-[var(--color-surface-elevated)] p-3 shadow-lg backdrop-blur-xl"
+        >
+          <p className="text-xs text-[var(--color-text-muted)] text-center">
+            No matching commands
+          </p>
+        </div>,
+        document.body,
+      );
+    }
+
+    // Group items by their group field
+    const groups: { name: string; items: (SlashCommandItem & { flatIndex: number })[] }[] = [];
+    let flatIndex = 0;
+    for (const item of items) {
+      let group = groups.find((g) => g.name === item.group);
+      if (!group) {
+        group = { name: item.group, items: [] };
+        groups.push(group);
+      }
+      group.items.push({ ...item, flatIndex });
+      flatIndex++;
+    }
+
+    return createPortal(
+      <div
+        ref={menuRef}
+        style={{ top: position.top, left: position.left }}
+        className="fixed z-[9999] w-[280px] max-h-[340px] overflow-y-auto overflow-x-hidden
+                   rounded-xl border border-[var(--color-border)]
+                   bg-[var(--color-surface-elevated)] shadow-lg backdrop-blur-xl py-1"
+      >
+        {groups.map((group) => (
+          <div key={group.name}>
+            <div className="px-3 pt-2 pb-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                {group.name}
+              </span>
+            </div>
+            {group.items.map((item) => (
+              <button
+                key={item.title}
+                data-slash-index={item.flatIndex}
+                className={cn(
+                  "flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-75 cursor-pointer",
+                  item.flatIndex === selectedIndex
+                    ? "bg-[var(--color-accent-muted)] text-[var(--color-text)]"
+                    : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]",
+                )}
+                onMouseEnter={() => setSelectedIndex(item.flatIndex)}
+                onClick={() => selectItem(item.flatIndex)}
+              >
+                <div
+                  className={cn(
+                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border",
+                    item.flatIndex === selectedIndex
+                      ? "border-[var(--color-accent)]/40 bg-[var(--color-accent-muted)] text-[var(--color-accent)]"
+                      : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-tertiary)]",
+                  )}
+                >
+                  {ICON_MAP[item.icon] ?? <Type size={18} />}
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-medium truncate">
+                    {item.title}
+                  </span>
+                  <span className="text-[11px] text-[var(--color-text-muted)] truncate">
+                    {item.description}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>,
+      document.body,
+    );
+  },
+);
+
+SlashMenu.displayName = "SlashMenu";
