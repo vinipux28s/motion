@@ -12,6 +12,10 @@ import Link from "@tiptap/extension-link";
 import TextStyle from "@tiptap/extension-text-style";
 import Color from "@tiptap/extension-color";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
+import Table from "@tiptap/extension-table";
+import TableRow from "@tiptap/extension-table-row";
+import TableCell from "@tiptap/extension-table-cell";
+import TableHeader from "@tiptap/extension-table-header";
 import { common, createLowlight } from "lowlight";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal, ChevronRight } from "lucide-react";
@@ -147,6 +151,13 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         CodeBlockLowlight.configure({
           lowlight: createLowlight(common),
         }),
+        Table.configure({
+          resizable: true,
+          HTMLAttributes: { class: "editor-table" },
+        }),
+        TableRow,
+        TableCell,
+        TableHeader,
         SlashCommands.configure({
           suggestion: {
             items: ({ query }: { query: string }) =>
