@@ -2,16 +2,18 @@
  * PageHeader — Cover image + emoji picker for pages (Notion-style).
  * Shows above the page title in the BlockEditor.
  */
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ImagePlus, Smile, X, Trash2 } from "lucide-react";
+import { ImagePlus, Smile, X, Trash2, GripHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface PageHeaderProps {
   emoji?: string;
   cover?: string;
+  coverYPosition?: number;
   onEmojiChange: (emoji: string | undefined) => void;
   onCoverChange: (cover: string | undefined) => void;
+  onCoverYPositionChange?: (y: number) => void;
 }
 
 const EMOJI_LIST = [
@@ -41,9 +43,13 @@ const COVER_COLORS = [
   "#8b5cf6", "#ec4899", "#6366f1", "#14b8a6", "#78716c",
 ];
 
-export function PageHeader({ emoji, cover, onEmojiChange, onCoverChange }: PageHeaderProps) {
+export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, onCoverChange, onCoverYPositionChange }: PageHeaderProps) {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showCoverPicker, setShowCoverPicker] = useState(false);
+  const [isDraggingCover, setIsDraggingCover] = useState(false);
+  const [localCoverY, setLocalCoverY] = useState(coverYPosition);
+  const dragStartRef = useRef<{ y: number; startPos: number } | null>(null);
+  const coverRef = useRef<HTMLDivElement>(null);
 
   const handleEmojiSelect = useCallback(
     (e: string) => {
@@ -61,6 +67,37 @@ export function PageHeader({ emoji, cover, onEmojiChange, onCoverChange }: PageH
     }
   }, [onCoverChange]);
 
+  // Cover reposition drag handlers
+  const handleCoverDragStart = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      setIsDraggingCover(true);
+      dragStartRef.current = { y: e.clientY, startPos: localCoverY };
+
+      const handleMove = (ev: MouseEvent) => {
+        if (!dragStartRef.current || !coverRef.current) return;
+        const delta = ev.clientY - dragStartRef.current.y;
+        const containerH = coverRef.current.clientHeight;
+        // Convert pixel delta to percentage (inverted: drag down = lower %)
+        const percentDelta = (delta / containerH) * 100;
+        const newY = Math.max(0, Math.min(100, dragStartRef.current.startPos - percentDelta));
+        setLocalCoverY(newY);
+      };
+
+      const handleUp = () => {
+        setIsDraggingCover(false);
+        dragStartRef.current = null;
+        onCoverYPositionChange?.(localCoverY);
+        window.removeEventListener("mousemove", handleMove);
+        window.removeEventListener("mouseup", handleUp);
+      };
+
+      window.addEventListener("mousemove", handleMove);
+      window.addEventListener("mouseup", handleUp);
+    },
+    [localCoverY, onCoverYPositionChange],
+  );
+
   return (
     <div className="relative">
       {/* Cover Image */}
@@ -72,6 +109,7 @@ export function PageHeader({ emoji, cover, onEmojiChange, onCoverChange }: PageH
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.25 }}
             className="relative w-full overflow-hidden group"
+            ref={coverRef}
           >
             {cover.startsWith("linear-gradient") || cover.startsWith("#") ? (
               <div
@@ -82,11 +120,35 @@ export function PageHeader({ emoji, cover, onEmojiChange, onCoverChange }: PageH
               <img
                 src={cover}
                 alt="Page cover"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover select-none"
+                style={{ objectPosition: `center ${localCoverY}%` }}
+                draggable={false}
               />
             )}
+
+            {/* Drag hint overlay */}
+            {isDraggingCover && (
+              <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
+                <span className="text-xs text-white/80 bg-black/50 px-2 py-1 rounded">
+                  Drag to reposition
+                </span>
+              </div>
+            )}
+
             {/* Cover actions (show on hover) */}
             <div className="absolute bottom-2 right-2 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+              {/* Reposition handle (only for images, not gradients/colors) */}
+              {!cover.startsWith("linear-gradient") && !cover.startsWith("#") && (
+                <button
+                  onMouseDown={handleCoverDragStart}
+                  className="rounded-md bg-black/50 backdrop-blur-sm px-2 py-1 text-xs text-white
+                             hover:bg-black/70 transition-colors cursor-grab active:cursor-grabbing
+                             flex items-center gap-1"
+                >
+                  <GripHorizontal size={12} />
+                  Reposition
+                </button>
+              )}
               <button
                 onClick={() => setShowCoverPicker(true)}
                 className="rounded-md bg-black/50 backdrop-blur-sm px-2 py-1 text-xs text-white

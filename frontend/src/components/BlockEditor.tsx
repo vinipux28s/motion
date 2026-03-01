@@ -741,8 +741,14 @@ ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5re
         <PageHeader
           emoji={pageProps.emoji as string | undefined}
           cover={pageProps.cover as string | undefined}
+          coverYPosition={pageProps.coverYPosition as number | undefined}
           onEmojiChange={handleEmojiChange}
           onCoverChange={handleCoverChange}
+          onCoverYPositionChange={(y) => {
+            updateBlock(pageId, {
+              properties: { ...pageProps, coverYPosition: y },
+            });
+          }}
         />
 
         {/* ── Page title ────────────────────────── */}
