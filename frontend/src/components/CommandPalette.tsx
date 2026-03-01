@@ -6,7 +6,9 @@ import {
   Plus,
   Search,
   Settings,
-  Keyboard,
+  Moon,
+  Sun,
+  Monitor,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
@@ -66,6 +68,17 @@ export function CommandPalette() {
       return "Untitled";
     }
   };
+
+  const getPageEmoji = (page: Block): string | null => {
+    try {
+      const props = JSON.parse(page.properties);
+      return props.emoji || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const { theme, setTheme, openSettings } = useUIStore();
 
   return (
     <AnimatePresence>
@@ -134,15 +147,38 @@ export function CommandPalette() {
                   <CommandItem
                     icon={<Settings size={15} />}
                     label="Settings"
+                    shortcut="⌘,"
                     onSelect={() => {
                       setOpen(false);
-                      useUIStore.getState().openSettings();
+                      openSettings();
                     }}
                   />
+                </Command.Group>
+
+                {/* Theme */}
+                <Command.Group
+                  heading="Theme"
+                  className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5
+                             [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium
+                             [&_[cmdk-group-heading]]:text-[var(--color-text-tertiary)]"
+                >
                   <CommandItem
-                    icon={<Keyboard size={15} />}
-                    label="Keyboard shortcuts"
-                    onSelect={() => setOpen(false)}
+                    icon={<Moon size={15} />}
+                    label="Dark theme"
+                    onSelect={() => { setTheme("dark"); setOpen(false); }}
+                    active={theme === "dark"}
+                  />
+                  <CommandItem
+                    icon={<Sun size={15} />}
+                    label="Light theme"
+                    onSelect={() => { setTheme("light"); setOpen(false); }}
+                    active={theme === "light"}
+                  />
+                  <CommandItem
+                    icon={<Monitor size={15} />}
+                    label="System theme"
+                    onSelect={() => { setTheme("system"); setOpen(false); }}
+                    active={theme === "system"}
                   />
                 </Command.Group>
 
@@ -154,14 +190,17 @@ export function CommandPalette() {
                                [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium
                                [&_[cmdk-group-heading]]:text-[var(--color-text-tertiary)]"
                   >
-                    {pages.map((page) => (
-                      <CommandItem
-                        key={page.id}
-                        icon={<FileText size={15} />}
-                        label={getPageTitle(page)}
-                        onSelect={() => handleOpenPage(page.id)}
-                      />
-                    ))}
+                    {pages.map((page) => {
+                      const emoji = getPageEmoji(page);
+                      return (
+                        <CommandItem
+                          key={page.id}
+                          icon={emoji ? <span className="text-sm">{emoji}</span> : <FileText size={15} />}
+                          label={getPageTitle(page)}
+                          onSelect={() => handleOpenPage(page.id)}
+                        />
+                      );
+                    })}
                   </Command.Group>
                 )}
               </Command.List>
@@ -196,11 +235,13 @@ function CommandItem({
   label,
   shortcut,
   onSelect,
+  active,
 }: {
   icon: React.ReactNode;
   label: string;
   shortcut?: string;
   onSelect: () => void;
+  active?: boolean;
 }) {
   return (
     <Command.Item
@@ -214,6 +255,9 @@ function CommandItem({
     >
       <span className="shrink-0 text-[var(--color-text-tertiary)]">{icon}</span>
       <span className="flex-1 truncate">{label}</span>
+      {active && (
+        <span className="text-[var(--color-accent)] text-xs">✓</span>
+      )}
       {shortcut && (
         <kbd className="ml-auto text-[11px] text-[var(--color-text-muted)]
                        rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)]
