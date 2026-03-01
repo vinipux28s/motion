@@ -29,8 +29,10 @@ import {
 import { createSlashMenuRenderer } from "@/extensions/slash-menu-renderer";
 
 import { useBlockStore } from "@/stores/block-store";
+import { cn } from "@/lib/utils";
 import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
+import { PageHeader } from "./PageHeader";
 import { toast } from "@/components/ui/toaster";
 import {
   DropdownMenu,
@@ -120,6 +122,28 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       const current = safeParseProps(page.properties);
       updateBlock(pageId, {
         properties: { ...current, text: e.target.value },
+      });
+    },
+    [page, pageId, updateBlock]
+  );
+
+  const handleEmojiChange = useCallback(
+    (emoji: string | undefined) => {
+      if (!page) return;
+      const current = safeParseProps(page.properties);
+      updateBlock(pageId, {
+        properties: { ...current, emoji },
+      });
+    },
+    [page, pageId, updateBlock]
+  );
+
+  const handleCoverChange = useCallback(
+    (cover: string | undefined) => {
+      if (!page) return;
+      const current = safeParseProps(page.properties);
+      updateBlock(pageId, {
+        properties: { ...current, cover },
       });
     },
     [page, pageId, updateBlock]
@@ -315,8 +339,19 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           </DropdownMenu>
         </motion.div>
 
+        {/* ── Page cover + emoji ─────────────────── */}
+        <PageHeader
+          emoji={pageProps.emoji as string | undefined}
+          cover={pageProps.cover as string | undefined}
+          onEmojiChange={handleEmojiChange}
+          onCoverChange={handleCoverChange}
+        />
+
         {/* ── Page title ────────────────────────── */}
-        <div className="pt-10 pb-4 px-8 w-full max-w-[720px] mx-auto shrink-0">
+        <div className={cn(
+          "pb-4 px-8 w-full max-w-[720px] mx-auto shrink-0",
+          !pageProps.emoji && !pageProps.cover ? "pt-10" : "pt-2",
+        )}>
           <input
             type="text"
             value={(pageProps.text as string) ?? "Untitled"}
