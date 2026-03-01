@@ -29,7 +29,7 @@ import { WebBookmark } from "@/extensions/web-bookmark";
 import { FileBlock } from "@/extensions/file-block";
 import { MathBlock } from "@/extensions/math-block";
 import { Embed } from "@/extensions/embed";
-import { Comment, useCommentStore } from "@/extensions/comment";
+import { Comment } from "@/extensions/comment";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock, MessageSquare } from "lucide-react";
 import {
@@ -49,6 +49,7 @@ import { TableToolbar } from "./TableToolbar";
 import { CommentsPanel } from "./CommentsPanel";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { PageHeader } from "./PageHeader";
+import { ImportDialog } from "./ImportDialog";
 import { toast } from "@/components/ui/toaster";
 import { htmlToMarkdown } from "@/lib/markdown-export";
 import { connectToRemote, disconnectFromRemote, setWorkspaceId } from "@/lib/sync-engine";
@@ -188,6 +189,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const pageHistory = usePageHistory();
   const [showToc, setShowToc] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [locked, setLocked] = useState(false);
   const [isInTable, setIsInTable] = useState(false);
 
@@ -475,6 +477,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   if (!page) return null;
 
   return (
+    <>
     <TooltipProvider delayDuration={300}>
       <div className="flex flex-col h-full overflow-hidden">
         {/* ── Page Header / Breadcrumb bar ────────────── */}
@@ -716,6 +719,9 @@ ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5re
               >
                 Print / PDF
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setShowImport(true)}>
+                Import content
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
@@ -786,5 +792,16 @@ ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5re
         </div>
       </div>
     </TooltipProvider>
+
+    <ImportDialog
+      open={showImport}
+      onOpenChange={setShowImport}
+      onImport={(html) => {
+        if (!editor) return;
+        editor.chain().focus().insertContent(html).run();
+        toast({ message: "Content imported successfully" });
+      }}
+    />
+    </>
   );
 }
