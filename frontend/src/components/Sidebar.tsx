@@ -11,6 +11,8 @@ import {
   MoreHorizontal,
   Star,
   Archive,
+  ChevronRight,
+  FilePlus,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
@@ -40,6 +42,239 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { useUIStore } from "@/stores/ui-store";
 import { toast } from "@/components/ui/toaster";
+import { useLocalStorage } from "@/hooks/use-local-storage";
+
+// ── Helpers ────────────────────────────────────────────────────
+
+function getPageTitle(page: Block): string {
+  try {
+    const props: BlockProperties & { text?: string } = JSON.parse(
+      page.properties,
+    );
+    return props.text || "Untitled";
+  } catch {
+    return "Untitled";
+  }
+}
+
+// ── PageTreeItem (recursive) ──────────────────────────────────
+
+interface PageTreeItemProps {
+  page: Block;
+  depth: number;
+  activePageId: string | null;
+  activeWorkspaceId: string | null;
+  hoveredPageId: string | null;
+  setHoveredPageId: (id: string | null) => void;
+  expandedIds: Record<string, boolean>;
+  toggleExpanded: (id: string) => void;
+  onOpen: (pageId: string) => void;
+  onDelete: (e: React.MouseEvent | Event, pageId: string) => void;
+  onDuplicate: (page: Block) => void;
+  onCreateSubPage: (parentId: string) => void;
+}
+
+function PageTreeItem({
+  page,
+  depth,
+  activePageId,
+  activeWorkspaceId,
+  hoveredPageId,
+  setHoveredPageId,
+  expandedIds,
+  toggleExpanded,
+  onOpen,
+  onDelete,
+  onDuplicate,
+  onCreateSubPage,
+}: PageTreeItemProps) {
+  const { childPages, expandedLoaded, loadChildPages } = useBlockStore();
+  const isExpanded = expandedIds[page.id] ?? false;
+  const children = childPages.get(page.id) ?? [];
+  const hasLoadedChildren = expandedLoaded.has(page.id);
+
+  // Load children when first expanded
+  useEffect(() => {
+    if (isExpanded && !hasLoadedChildren && activeWorkspaceId) {
+      loadChildPages(activeWorkspaceId, page.id);
+    }
+  }, [isExpanded, hasLoadedChildren, activeWorkspaceId, page.id, loadChildPages]);
+
+  const isActive = page.id === activePageId;
+
+  return (
+    <>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <motion.div
+            layout
+            initial={{ opacity: 0, x: -8 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -8 }}
+            transition={{ duration: 0.15 }}
+            className={cn(
+              "group/page flex w-full items-center rounded-lg py-1",
+              "text-left text-sm transition-colors duration-75 cursor-pointer",
+              isActive
+                ? "bg-[var(--color-sidebar-active)] text-[var(--color-text)]"
+                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-hover)]",
+            )}
+            style={{ paddingLeft: `${8 + depth * 16}px`, paddingRight: "8px" }}
+            onClick={() => onOpen(page.id)}
+            onMouseEnter={() => setHoveredPageId(page.id)}
+            onMouseLeave={() => setHoveredPageId(null)}
+          >
+            {/* Expand/collapse chevron */}
+            <button
+              className={cn(
+                "shrink-0 rounded p-0.5 transition-colors duration-75 mr-0.5",
+                "text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]",
+              )}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleExpanded(page.id);
+              }}
+            >
+              <ChevronRight
+                size={12}
+                className={cn(
+                  "transition-transform duration-150",
+                  isExpanded && "rotate-90",
+                )}
+              />
+            </button>
+
+            <FileText
+              size={14}
+              className={cn(
+                "shrink-0 transition-colors mr-2",
+                isActive
+                  ? "text-[var(--color-accent)]"
+                  : "text-[var(--color-text-muted)]",
+              )}
+            />
+            <span className="flex-1 truncate">{getPageTitle(page)}</span>
+
+            {/* Hover actions: add sub-page + more */}
+            <span
+              className={cn(
+                "shrink-0 flex items-center gap-0.5 transition-opacity duration-100",
+                hoveredPageId === page.id ? "opacity-100" : "opacity-0",
+              )}
+            >
+              <button
+                className="rounded p-0.5 text-[var(--color-text-muted)]
+                           hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]
+                           transition-colors duration-100"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCreateSubPage(page.id);
+                }}
+                title="Add sub-page"
+              >
+                <Plus size={13} />
+              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    className="rounded p-0.5 text-[var(--color-text-muted)]
+                               hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]
+                               transition-colors duration-100"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <MoreHorizontal size={13} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="right" className="w-48">
+                  <DropdownMenuItem onClick={() => onCreateSubPage(page.id)}>
+                    <FilePlus size={14} />
+                    <span>Add sub-page</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => onDuplicate(page)}>
+                    <Copy size={14} />
+                    <span>Duplicate</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem>
+                    <Pencil size={14} />
+                    <span>Rename</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem>
+                    <Star size={14} />
+                    <span>Add to favorites</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
+                    onClick={(e) => onDelete(e, page.id)}
+                  >
+                    <Trash2 size={14} />
+                    <span>Delete</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </span>
+          </motion.div>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-48">
+          <ContextMenuItem onClick={() => onOpen(page.id)}>
+            <FileText size={14} />
+            <span>Open</span>
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => onCreateSubPage(page.id)}>
+            <FilePlus size={14} />
+            <span>Add sub-page</span>
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => onDuplicate(page)}>
+            <Copy size={14} />
+            <span>Duplicate</span>
+            <ContextMenuShortcut>⌘D</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem>
+            <Pencil size={14} />
+            <span>Rename</span>
+          </ContextMenuItem>
+          <ContextMenuItem>
+            <Star size={14} />
+            <span>Add to favorites</span>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
+            onClick={(e) => onDelete(e, page.id)}
+          >
+            <Trash2 size={14} />
+            <span>Delete</span>
+            <ContextMenuShortcut>Del</ContextMenuShortcut>
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+
+      {/* Render children recursively */}
+      <AnimatePresence initial={false}>
+        {isExpanded &&
+          children.map((child) => (
+            <PageTreeItem
+              key={child.id}
+              page={child}
+              depth={depth + 1}
+              activePageId={activePageId}
+              activeWorkspaceId={activeWorkspaceId}
+              hoveredPageId={hoveredPageId}
+              setHoveredPageId={setHoveredPageId}
+              expandedIds={expandedIds}
+              toggleExpanded={toggleExpanded}
+              onOpen={onOpen}
+              onDelete={onDelete}
+              onDuplicate={onDuplicate}
+              onCreateSubPage={onCreateSubPage}
+            />
+          ))}
+      </AnimatePresence>
+    </>
+  );
+}
+
+// ── Sidebar ───────────────────────────────────────────────────
 
 export function Sidebar() {
   const {
@@ -55,6 +290,7 @@ export function Sidebar() {
     openPage,
     createBlock,
     deleteBlock,
+    blocks,
     searchResults,
     search,
     clearSearch,
@@ -63,7 +299,18 @@ export function Sidebar() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isCreatingPage, setIsCreatingPage] = useState(false);
   const [hoveredPageId, setHoveredPageId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useLocalStorage<Record<string, boolean>>(
+    "sidebar-expanded-pages",
+    {},
+  );
   const openSettings = useUIStore((s) => s.openSettings);
+
+  const toggleExpanded = useCallback(
+    (id: string) => {
+      setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    },
+    [setExpandedIds],
+  );
 
   // Bootstrap
   useEffect(() => {
@@ -96,39 +343,48 @@ export function Sidebar() {
         }
       }
     },
-    [activeWorkspaceId, search, clearSearch]
+    [activeWorkspaceId, search, clearSearch],
   );
 
-  const handleCreatePage = useCallback(async () => {
-    if (!activeWorkspaceId || isCreatingPage) return;
-    setIsCreatingPage(true);
-    try {
-      const page = await createBlock({
-        type: "page",
-        properties: { text: "Untitled" },
-        workspaceId: activeWorkspaceId,
-      });
-      openPage(activeWorkspaceId, page.id);
-      toast({ message: "New page created", duration: 2000 });
-    } catch (err) {
-      console.error("Failed to create page:", err);
-      toast({ message: "Failed to create page" });
-    } finally {
-      setIsCreatingPage(false);
-    }
-  }, [activeWorkspaceId, isCreatingPage, createBlock, openPage]);
+  const handleCreatePage = useCallback(
+    async (parentId?: string | null) => {
+      if (!activeWorkspaceId || isCreatingPage) return;
+      setIsCreatingPage(true);
+      try {
+        const page = await createBlock({
+          parentId: parentId ?? null,
+          type: "page",
+          properties: { text: "Untitled" },
+          workspaceId: activeWorkspaceId,
+        });
+        openPage(activeWorkspaceId, page.id);
+        // Auto-expand parent so child is visible
+        if (parentId) {
+          setExpandedIds((prev) => ({ ...prev, [parentId]: true }));
+        }
+        toast({
+          message: parentId ? "Sub-page created" : "New page created",
+          duration: 2000,
+        });
+      } catch (err) {
+        console.error("Failed to create page:", err);
+        toast({ message: "Failed to create page" });
+      } finally {
+        setIsCreatingPage(false);
+      }
+    },
+    [activeWorkspaceId, isCreatingPage, createBlock, openPage, setExpandedIds],
+  );
 
   const handleDeletePage = useCallback(
     async (e: React.MouseEvent | Event, pageId: string) => {
       if ("stopPropagation" in e) e.stopPropagation();
-      const page = pages.find((p) => p.id === pageId);
+      const page = blocks.get(pageId);
       const title = page ? getPageTitle(page) : "Untitled";
       await deleteBlock(pageId);
-      toast({
-        message: `"${title}" deleted`,
-      });
+      toast({ message: `"${title}" deleted` });
     },
-    [deleteBlock, pages]
+    [deleteBlock, blocks],
   );
 
   const handleDuplicatePage = useCallback(
@@ -136,9 +392,10 @@ export function Sidebar() {
       if (!activeWorkspaceId) return;
       try {
         const props: BlockProperties & { text?: string } = JSON.parse(
-          page.properties
+          page.properties,
         );
         const newPage = await createBlock({
+          parentId: page.parent_id,
           type: "page",
           properties: { text: `${props.text || "Untitled"} (copy)` },
           workspaceId: activeWorkspaceId,
@@ -150,19 +407,15 @@ export function Sidebar() {
         toast({ message: "Failed to duplicate page" });
       }
     },
-    [activeWorkspaceId, createBlock, openPage]
+    [activeWorkspaceId, createBlock, openPage],
   );
 
-  const getPageTitle = (page: Block): string => {
-    try {
-      const props: BlockProperties & { text?: string } = JSON.parse(
-        page.properties
-      );
-      return props.text || "Untitled";
-    } catch {
-      return "Untitled";
-    }
-  };
+  const handleOpen = useCallback(
+    (pageId: string) => {
+      if (activeWorkspaceId) openPage(activeWorkspaceId, pageId);
+    },
+    [activeWorkspaceId, openPage],
+  );
 
   const displayItems = searchQuery.trim() ? searchResults : pages;
 
@@ -227,7 +480,7 @@ export function Sidebar() {
           <button
             onClick={() => {
               window.dispatchEvent(
-                new KeyboardEvent("keydown", { key: "k", ctrlKey: true })
+                new KeyboardEvent("keydown", { key: "k", ctrlKey: true }),
               );
             }}
             className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm
@@ -271,7 +524,7 @@ export function Sidebar() {
                   className="rounded-md p-0.5 text-[var(--color-text-muted)]
                              hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
                              transition-colors duration-100 disabled:opacity-30"
-                  onClick={handleCreatePage}
+                  onClick={() => handleCreatePage()}
                   disabled={isCreatingPage}
                 >
                   <Plus size={14} />
@@ -284,116 +537,25 @@ export function Sidebar() {
             </Tooltip>
           </div>
 
-          {/* ── Page list ─────────────────────────────────── */}
+          {/* ── Page tree ─────────────────────────────────── */}
           <nav className="flex-1 overflow-y-auto px-2 pb-4">
             <AnimatePresence initial={false}>
               {displayItems.map((page) => (
-                <ContextMenu key={page.id}>
-                  <ContextMenuTrigger asChild>
-                    <motion.button
-                      layout
-                      initial={{ opacity: 0, x: -8 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: -8 }}
-                      transition={{ duration: 0.15 }}
-                      className={cn(
-                        "group/page flex w-full items-center gap-2 rounded-lg px-2 py-1.5",
-                        "text-left text-sm transition-colors duration-75 cursor-pointer",
-                        page.id === activePageId
-                          ? "bg-[var(--color-sidebar-active)] text-[var(--color-text)]"
-                          : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-hover)]"
-                      )}
-                      onClick={() =>
-                        activeWorkspaceId && openPage(activeWorkspaceId, page.id)
-                      }
-                      onMouseEnter={() => setHoveredPageId(page.id)}
-                      onMouseLeave={() => setHoveredPageId(null)}
-                    >
-                      <FileText
-                        size={14}
-                        className={cn(
-                          "shrink-0 transition-colors",
-                          page.id === activePageId
-                            ? "text-[var(--color-accent)]"
-                            : "text-[var(--color-text-muted)]"
-                        )}
-                      />
-                      <span className="flex-1 truncate">{getPageTitle(page)}</span>
-
-                      {/* More actions button — appears on hover */}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <motion.span
-                            initial={{ opacity: 0 }}
-                            animate={{
-                              opacity: hoveredPageId === page.id ? 1 : 0,
-                            }}
-                            className="shrink-0 rounded p-0.5 text-[var(--color-text-muted)]
-                                       hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]
-                                       transition-colors duration-100 cursor-pointer"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <MoreHorizontal size={14} />
-                          </motion.span>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" side="right" className="w-48">
-                          <DropdownMenuItem onClick={() => handleDuplicatePage(page)}>
-                            <Copy size={14} />
-                            <span>Duplicate</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem>
-                            <Pencil size={14} />
-                            <span>Rename</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem>
-                            <Star size={14} />
-                            <span>Add to favorites</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
-                            onClick={(e) => handleDeletePage(e, page.id)}
-                          >
-                            <Trash2 size={14} />
-                            <span>Delete</span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </motion.button>
-                  </ContextMenuTrigger>
-                  <ContextMenuContent className="w-48">
-                    <ContextMenuItem
-                      onClick={() =>
-                        activeWorkspaceId && openPage(activeWorkspaceId, page.id)
-                      }
-                    >
-                      <FileText size={14} />
-                      <span>Open</span>
-                    </ContextMenuItem>
-                    <ContextMenuItem onClick={() => handleDuplicatePage(page)}>
-                      <Copy size={14} />
-                      <span>Duplicate</span>
-                      <ContextMenuShortcut>⌘D</ContextMenuShortcut>
-                    </ContextMenuItem>
-                    <ContextMenuItem>
-                      <Pencil size={14} />
-                      <span>Rename</span>
-                    </ContextMenuItem>
-                    <ContextMenuItem>
-                      <Star size={14} />
-                      <span>Add to favorites</span>
-                    </ContextMenuItem>
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
-                      onClick={(e) => handleDeletePage(e, page.id)}
-                    >
-                      <Trash2 size={14} />
-                      <span>Delete</span>
-                      <ContextMenuShortcut>Del</ContextMenuShortcut>
-                    </ContextMenuItem>
-                  </ContextMenuContent>
-                </ContextMenu>
+                <PageTreeItem
+                  key={page.id}
+                  page={page}
+                  depth={0}
+                  activePageId={activePageId}
+                  activeWorkspaceId={activeWorkspaceId}
+                  hoveredPageId={hoveredPageId}
+                  setHoveredPageId={setHoveredPageId}
+                  expandedIds={expandedIds}
+                  toggleExpanded={toggleExpanded}
+                  onOpen={handleOpen}
+                  onDelete={handleDeletePage}
+                  onDuplicate={handleDuplicatePage}
+                  onCreateSubPage={(parentId) => handleCreatePage(parentId)}
+                />
               ))}
             </AnimatePresence>
 
@@ -410,7 +572,7 @@ export function Sidebar() {
           <Tooltip>
             <TooltipTrigger asChild>
               <button
-                onClick={handleCreatePage}
+                onClick={() => handleCreatePage()}
                 disabled={isCreatingPage}
                 className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm
                            text-[var(--color-text-tertiary)]

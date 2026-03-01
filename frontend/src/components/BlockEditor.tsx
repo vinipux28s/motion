@@ -10,7 +10,7 @@ import Typography from "@tiptap/extension-typography";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
 import { motion } from "framer-motion";
-import { FileText, Clock, MoreHorizontal } from "lucide-react";
+import { FileText, Clock, MoreHorizontal, ChevronRight } from "lucide-react";
 import {
   SlashCommands,
   getSlashCommandItems,
@@ -68,7 +68,8 @@ function formatRelativeTime(dateString?: string): string {
 }
 
 export function BlockEditor({ pageId }: BlockEditorProps) {
-  const { blocks, updateBlock, deleteBlock } = useBlockStore();
+  const { blocks, updateBlock, deleteBlock, createBlock, openPage, getBreadcrumbs } = useBlockStore();
+  const workspaceId = blocks.get(pageId)?.workspace_id ?? "";
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const page = blocks.get(pageId);
@@ -80,6 +81,28 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     if (!text) return 0;
     return text.split(/\s+/).filter(Boolean).length;
   }, [pageProps.content]);
+
+  const breadcrumbs = useMemo(() => getBreadcrumbs(pageId), [pageId, getBreadcrumbs, blocks]);
+
+  // Listen for "Sub-page" slash command
+  useEffect(() => {
+    const handleCreateSubpage = async () => {
+      if (!workspaceId) return;
+      try {
+        const child = await createBlock({
+          parentId: pageId,
+          type: "page",
+          properties: { text: "Untitled" },
+          workspaceId,
+        });
+        await openPage(workspaceId, child.id);
+      } catch (err) {
+        console.error("Failed to create sub-page:", err);
+      }
+    };
+    window.addEventListener("motion:create-subpage", handleCreateSubpage);
+    return () => window.removeEventListener("motion:create-subpage", handleCreateSubpage);
+  }, [pageId, workspaceId, createBlock, openPage]);
 
   const handleTitleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -166,13 +189,37 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2 }}
-          className="flex items-center gap-2 px-6 py-2 border-b border-[var(--color-border)]/50
+          className="flex items-center gap-1 px-6 py-2 border-b border-[var(--color-border)]/50
                      text-xs text-[var(--color-text-muted)] shrink-0"
         >
-          <FileText size={12} className="text-[var(--color-accent)]" />
-          <span className="truncate max-w-[200px]">
-            {(pageProps.text as string) || "Untitled"}
-          </span>
+          {breadcrumbs.map((crumb, i) => {
+            const crumbProps = safeParseProps(crumb.properties);
+            const title = (crumbProps.text as string) || "Untitled";
+            const isLast = i === breadcrumbs.length - 1;
+            return (
+              <span key={crumb.id} className="flex items-center gap-1 min-w-0">
+                {i === 0 && (
+                  <FileText size={12} className="text-[var(--color-accent)] shrink-0" />
+                )}
+                {i > 0 && (
+                  <ChevronRight size={10} className="text-[var(--color-text-muted)]/50 shrink-0" />
+                )}
+                {isLast ? (
+                  <span className="truncate max-w-[200px] text-[var(--color-text-secondary)]">
+                    {title}
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => openPage(workspaceId, crumb.id)}
+                    className="truncate max-w-[140px] hover:text-[var(--color-text-secondary)]
+                               transition-colors cursor-pointer"
+                  >
+                    {title}
+                  </button>
+                )}
+              </span>
+            );
+          })}
 
           <div className="flex-1" />
 
