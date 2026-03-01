@@ -68,6 +68,15 @@ function getPageTitle(page: Block): string {
   }
 }
 
+function getPageEmoji(page: Block): string | null {
+  try {
+    const props = JSON.parse(page.properties);
+    return props.emoji || null;
+  } catch {
+    return null;
+  }
+}
+
 // ── PageTreeItem (recursive) ──────────────────────────────────
 
 interface PageTreeItemProps {
@@ -112,6 +121,7 @@ function PageTreeItem({
   }, [isExpanded, hasLoadedChildren, activeWorkspaceId, page.id, loadChildPages]);
 
   const isActive = page.id === activePageId;
+  const emoji = getPageEmoji(page);
 
   return (
     <>
@@ -155,15 +165,19 @@ function PageTreeItem({
               />
             </button>
 
-            <FileText
-              size={14}
-              className={cn(
-                "shrink-0 transition-colors mr-2",
-                isActive
-                  ? "text-[var(--color-accent)]"
-                  : "text-[var(--color-text-muted)]",
-              )}
-            />
+            {emoji ? (
+              <span className="shrink-0 text-sm mr-2 leading-none">{emoji}</span>
+            ) : (
+              <FileText
+                size={14}
+                className={cn(
+                  "shrink-0 transition-colors mr-2",
+                  isActive
+                    ? "text-[var(--color-accent)]"
+                    : "text-[var(--color-text-muted)]",
+                )}
+              />
+            )}
             <span className="flex-1 truncate">{getPageTitle(page)}</span>
 
             {/* Hover actions: add sub-page + more */}
