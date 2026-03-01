@@ -37,14 +37,16 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { callGroq, TRANSLATE_LANGUAGES, type AiAction } from "@/lib/ai-service";
 import { useAiStore } from "@/stores/ai-store";
+import { useCommentStore } from "@/extensions/comment";
 
 interface FloatingToolbarProps {
   editor: Editor;
+  pageId?: string;
 }
 
 type Section = "main" | "turnInto" | "ai" | "color" | "translate";
 
-export function FloatingToolbar({ editor }: FloatingToolbarProps) {
+export function FloatingToolbar({ editor, pageId }: FloatingToolbarProps) {
   const [activeSection, setActiveSection] = useState<Section>("main");
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -214,8 +216,20 @@ export function FloatingToolbar({ editor }: FloatingToolbarProps) {
               />
               <ToolBtn
                 icon={<MessageSquare size={14} />}
-                title="Comment (coming soon)"
-                onClick={() => {}}
+                title="Add comment"
+                onClick={() => {
+                  const { from, to } = editor.state.selection;
+                  if (from === to) return; // No selection
+                  const selectedText = editor.state.doc.textBetween(from, to, " ");
+                  const commentText = window.prompt("Add a comment:");
+                  if (!commentText?.trim()) return;
+                  const threadId = useCommentStore.getState().addThread(
+                    pageId ?? "", // pageId from parent
+                    selectedText,
+                    commentText.trim(),
+                  );
+                  editor.chain().focus().setComment(threadId).run();
+                }}
               />
               <ToolBtn
                 icon={<Sparkles size={14} />}

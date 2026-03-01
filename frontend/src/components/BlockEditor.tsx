@@ -29,8 +29,9 @@ import { WebBookmark } from "@/extensions/web-bookmark";
 import { FileBlock } from "@/extensions/file-block";
 import { MathBlock } from "@/extensions/math-block";
 import { Embed } from "@/extensions/embed";
+import { Comment, useCommentStore } from "@/extensions/comment";
 import { motion } from "framer-motion";
-import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock } from "lucide-react";
+import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock, MessageSquare } from "lucide-react";
 import {
   SlashCommands,
   getSlashCommandItems,
@@ -45,6 +46,7 @@ import { cn } from "@/lib/utils";
 import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
 import { TableToolbar } from "./TableToolbar";
+import { CommentsPanel } from "./CommentsPanel";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { PageHeader } from "./PageHeader";
 import { toast } from "@/components/ui/toaster";
@@ -185,6 +187,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageHistory = usePageHistory();
   const [showToc, setShowToc] = useState(false);
+  const [showComments, setShowComments] = useState(false);
   const [locked, setLocked] = useState(false);
   const [isInTable, setIsInTable] = useState(false);
 
@@ -350,6 +353,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         FileBlock,
         MathBlock,
         Embed,
+        Comment,
         SlashCommands.configure({
           suggestion: {
             items: ({ query }: { query: string }) =>
@@ -604,6 +608,23 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
             <TooltipContent>Table of contents</TooltipContent>
           </Tooltip>
 
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                onClick={() => setShowComments((v) => !v)}
+                className={cn(
+                  "rounded p-1 transition-colors",
+                  showComments
+                    ? "bg-[var(--color-accent)]/20 text-[var(--color-accent)]"
+                    : "hover:bg-[var(--color-surface)] text-[var(--color-text-muted)]",
+                )}
+              >
+                <MessageSquare size={14} />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Comments</TooltipContent>
+          </Tooltip>
+
           {/* More menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -736,7 +757,7 @@ ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5re
         </div>
 
         {/* Floating selection toolbar */}
-        {editor && <FloatingToolbar editor={editor} />}
+        {editor && <FloatingToolbar editor={editor} pageId={pageId} />}
 
         {/* Table toolbar — appears when cursor is in a table */}
         {editor && isInTable && (
@@ -755,6 +776,13 @@ ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5re
           {showToc && editor && (
             <TableOfContents editor={editor} />
           )}
+
+          {/* ── Comments Panel ─────────────────── */}
+          <CommentsPanel
+            pageId={pageId}
+            open={showComments}
+            onClose={() => setShowComments(false)}
+          />
         </div>
       </div>
     </TooltipProvider>
