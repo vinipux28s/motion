@@ -24,6 +24,8 @@ import {
   type ShortcutId,
   type KeyBinding,
 } from "@/stores/shortcut-store";
+import { useAiStore } from "@/stores/ai-store";
+import { GROQ_MODELS } from "@/lib/ai-service";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -122,6 +124,10 @@ function GeneralTab() {
           <option value="30000">Every 30 seconds</option>
         </select>
       </div>
+
+      <div className="h-px bg-[var(--color-border)]" />
+
+      <AiSettingsSection />
     </div>
   );
 }
@@ -177,6 +183,73 @@ function AppearanceTab() {
           <option value="15">15px (default)</option>
           <option value="16">16px</option>
           <option value="18">18px</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
+function AiSettingsSection() {
+  const { apiKey, model, setApiKey, setModel } = useAiStore();
+  const [showKey, setShowKey] = useState(false);
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
+          AI — Groq
+        </h3>
+        <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
+          AI features use Groq for fast inference. Get a free key at{" "}
+          <a
+            href="https://console.groq.com/keys"
+            target="_blank"
+            rel="noreferrer"
+            className="text-[var(--color-accent)] hover:underline"
+          >
+            console.groq.com
+          </a>
+          .
+        </p>
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <input
+              type={showKey ? "text" : "password"}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="gsk_..."
+              className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
+                         px-3 py-1.5 text-sm text-[var(--color-text)] font-mono
+                         outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50
+                         placeholder:text-[var(--color-text-muted)]"
+            />
+          </div>
+          <button
+            onClick={() => setShowKey(!showKey)}
+            className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs
+                       text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]
+                       transition-colors cursor-pointer"
+          >
+            {showKey ? "Hide" : "Show"}
+          </button>
+        </div>
+      </div>
+      <div>
+        <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
+          Model
+        </h3>
+        <select
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
+                     px-3 py-1.5 text-sm text-[var(--color-text)]
+                     outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50"
+        >
+          {GROQ_MODELS.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
         </select>
       </div>
     </div>
