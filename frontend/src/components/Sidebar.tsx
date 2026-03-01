@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
 import { useUIStore } from "@/stores/ui-store";
+import { toast } from "@/components/ui/toaster";
 
 export function Sidebar() {
   const {
@@ -108,8 +109,10 @@ export function Sidebar() {
         workspaceId: activeWorkspaceId,
       });
       openPage(activeWorkspaceId, page.id);
+      toast({ message: "New page created", duration: 2000 });
     } catch (err) {
       console.error("Failed to create page:", err);
+      toast({ message: "Failed to create page" });
     } finally {
       setIsCreatingPage(false);
     }
@@ -118,9 +121,14 @@ export function Sidebar() {
   const handleDeletePage = useCallback(
     async (e: React.MouseEvent | Event, pageId: string) => {
       if ("stopPropagation" in e) e.stopPropagation();
+      const page = pages.find((p) => p.id === pageId);
+      const title = page ? getPageTitle(page) : "Untitled";
       await deleteBlock(pageId);
+      toast({
+        message: `"${title}" deleted`,
+      });
     },
-    [deleteBlock]
+    [deleteBlock, pages]
   );
 
   const handleDuplicatePage = useCallback(

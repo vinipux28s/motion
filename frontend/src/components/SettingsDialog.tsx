@@ -36,6 +36,7 @@ const shortcuts = [
   { keys: ["⌘", "N"], description: "New page" },
   { keys: ["⌘", "K"], description: "Command palette" },
   { keys: ["⌘", "\\"], description: "Focus editor" },
+  { keys: ["⌘", "."], description: "Toggle sidebar" },
   { keys: ["⌘", "↑"], description: "Previous page" },
   { keys: ["⌘", "↓"], description: "Next page" },
   { keys: ["⌘", "B"], description: "Bold" },
