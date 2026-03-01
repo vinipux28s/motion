@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2 } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { BlockEditor } from './components/BlockEditor';
 import { EmptyState } from './components/EmptyState';
@@ -38,26 +38,12 @@ function AppLayout() {
 
   const settingsOpen = useUIStore((s) => s.settingsOpen);
   const closeSettings = useUIStore((s) => s.closeSettings);
+  const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
+  const focusMode = useUIStore((s) => s.focusMode);
+  const toggleSidebar = useUIStore((s) => s.toggleSidebar);
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useLocalStorage('sidebar-collapsed', false);
   const [sidebarWidth, setSidebarWidth] = useLocalStorage('sidebar-width', 260);
   const isResizing = useRef(false);
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((prev) => !prev);
-  }, [setSidebarCollapsed]);
-
-  // Add ⌘+. for sidebar toggle
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === '.') {
-        e.preventDefault();
-        toggleSidebar();
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [toggleSidebar]);
 
   const handleResizeStart = useCallback(
     (e: React.MouseEvent) => {
@@ -122,27 +108,46 @@ function AppLayout() {
         {/* ── Main content ─────────────── */}
         <main className="flex-1 flex flex-col overflow-hidden relative">
           {/* Sidebar toggle */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={toggleSidebar}
-                className="absolute top-2.5 left-2.5 z-10 rounded-md p-1.5
-                           text-[var(--color-text-tertiary)]
-                           hover:bg-[var(--color-surface)] hover:text-[var(--color-text-secondary)]
-                           transition-colors duration-100"
-              >
-                {sidebarCollapsed ? (
-                  <PanelLeftOpen size={16} />
-                ) : (
-                  <PanelLeftClose size={16} />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              <span>{sidebarCollapsed ? 'Show' : 'Hide'} sidebar</span>
-              <Kbd className="ml-2">⌘.</Kbd>
-            </TooltipContent>
-          </Tooltip>
+          <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={toggleSidebar}
+                  className="rounded-md p-1.5
+                             text-[var(--color-text-tertiary)]
+                             hover:bg-[var(--color-surface)] hover:text-[var(--color-text-secondary)]
+                             transition-colors duration-100"
+                >
+                  {sidebarCollapsed ? (
+                    <PanelLeftOpen size={16} />
+                  ) : (
+                    <PanelLeftClose size={16} />
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <span>{sidebarCollapsed ? 'Show' : 'Hide'} sidebar</span>
+                <Kbd className="ml-2">⌘.</Kbd>
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => useUIStore.getState().toggleFocusMode()}
+                  className="rounded-md p-1.5
+                             text-[var(--color-text-tertiary)]
+                             hover:bg-[var(--color-surface)] hover:text-[var(--color-text-secondary)]
+                             transition-colors duration-100"
+                >
+                  {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <span>{focusMode ? 'Exit' : 'Enter'} focus mode</span>
+              </TooltipContent>
+            </Tooltip>
+          </div>
 
           <AnimatePresence mode="wait">
             {activePageId ? (

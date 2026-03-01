@@ -4,10 +4,14 @@ type Theme = "dark" | "light" | "system";
 
 interface UIState {
   settingsOpen: boolean;
+  sidebarCollapsed: boolean;
+  focusMode: boolean;
   theme: Theme;
   openSettings: () => void;
   closeSettings: () => void;
   toggleSettings: () => void;
+  toggleSidebar: () => void;
+  toggleFocusMode: () => void;
   setTheme: (theme: Theme) => void;
 }
 
@@ -37,10 +41,14 @@ window
 
 export const useUIStore = create<UIState>((set) => ({
   settingsOpen: false,
+  sidebarCollapsed: false,
+  focusMode: false,
   theme: savedTheme,
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
   toggleSettings: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
+  toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode, sidebarCollapsed: !s.focusMode ? true : s.sidebarCollapsed })),
   setTheme: (theme) => {
     applyTheme(theme);
     set({ theme });

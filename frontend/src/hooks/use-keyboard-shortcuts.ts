@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useRef } from "react";
 import { useBlockStore } from "@/stores/block-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
+import { useUIStore } from "@/stores/ui-store";
 import { useShortcutStore, matchesBinding } from "@/stores/shortcut-store";
 
 /**
@@ -62,6 +63,7 @@ export function useKeyboardShortcuts() {
       newPage: { action: handleCreatePage, global: true },
       prevPage: { action: () => handleNavigatePages(-1), global: true },
       nextPage: { action: () => handleNavigatePages(1), global: true },
+      toggleSidebar: { action: () => useUIStore.getState().toggleSidebar(), global: true },
       focusEditor: {
         action: () => {
           const editor = document.querySelector<HTMLElement>(".ProseMirror");
