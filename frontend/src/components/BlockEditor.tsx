@@ -22,6 +22,7 @@ import TableHeader from "@tiptap/extension-table-header";
 import { common, createLowlight } from "lowlight";
 import { Callout } from "@/extensions/callout";
 import { Details, DetailsSummary, DetailsContent } from "@/extensions/details.tsx";
+import { BlockHandle } from "@/extensions/block-handle";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock } from "lucide-react";
 import {
@@ -314,6 +315,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         Details,
         DetailsSummary,
         DetailsContent,
+        BlockHandle,
         SlashCommands.configure({
           suggestion: {
             items: ({ query }: { query: string }) =>
