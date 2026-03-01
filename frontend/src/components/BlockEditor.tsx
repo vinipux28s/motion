@@ -577,6 +577,40 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               >
                 Export as Markdown
               </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  if (!editor) return;
+                  const title = (pageProps.text as string) || "Untitled";
+                  const html = editor.getHTML();
+                  const printWindow = window.open("", "_blank");
+                  if (printWindow) {
+                    printWindow.document.write(`<!DOCTYPE html>
+<html><head><title>${title}</title>
+<style>
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; line-height: 1.6; }
+h1 { font-size: 2rem; margin-bottom: 0.5em; }
+h2 { font-size: 1.5rem; }
+h3 { font-size: 1.25rem; }
+pre { background: #f5f5f5; padding: 1rem; border-radius: 6px; overflow-x: auto; }
+code { background: #f0f0f0; padding: 2px 4px; border-radius: 3px; font-size: 0.9em; }
+pre code { background: none; padding: 0; }
+blockquote { border-left: 3px solid #ddd; margin-left: 0; padding-left: 1rem; color: #666; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #ddd; padding: 8px 12px; text-align: left; }
+th { background: #f5f5f5; font-weight: 600; }
+img { max-width: 100%; height: auto; }
+ul[data-type="taskList"] { list-style: none; padding-left: 0; }
+ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5rem; }
+@media print { body { margin: 0; } }
+</style>
+</head><body><h1>${title}</h1>${html}</body></html>`);
+                    printWindow.document.close();
+                    setTimeout(() => printWindow.print(), 250);
+                  }
+                }}
+              >
+                Print / PDF
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
