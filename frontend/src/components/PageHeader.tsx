@@ -2,7 +2,7 @@
  * PageHeader — Cover image + emoji picker for pages (Notion-style).
  * Shows above the page title in the BlockEditor.
  */
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ImagePlus, Smile, X, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -44,7 +44,6 @@ const COVER_COLORS = [
 export function PageHeader({ emoji, cover, onEmojiChange, onCoverChange }: PageHeaderProps) {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showCoverPicker, setShowCoverPicker] = useState(false);
-  const coverInputRef = useRef<HTMLInputElement>(null);
 
   const handleEmojiSelect = useCallback(
     (e: string) => {

@@ -102,8 +102,26 @@
   border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 1rem;
+  padding-top: 2rem;
   margin: 1rem 0;
   overflow-x: auto;
+  position: relative;
+}
+.tiptap-editor pre::before {
+  content: attr(data-language);
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border-bottom-left-radius: 6px;
+  border-top-right-radius: 7px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  user-select: none;
 }
 .tiptap-editor pre code {
   background: none;
@@ -112,6 +130,28 @@
   font-size: 0.875em;
   color: var(--color-text-secondary);
 }
+
+/* ── Code syntax highlight tokens ────────────────────────── */
+.tiptap-editor pre .hljs-comment,
+.tiptap-editor pre .hljs-quote { color: #6a737d; font-style: italic; }
+.tiptap-editor pre .hljs-keyword,
+.tiptap-editor pre .hljs-selector-tag { color: #c678dd; }
+.tiptap-editor pre .hljs-string,
+.tiptap-editor pre .hljs-addition { color: #98c379; }
+.tiptap-editor pre .hljs-number,
+.tiptap-editor pre .hljs-literal { color: #d19a66; }
+.tiptap-editor pre .hljs-built_in,
+.tiptap-editor pre .hljs-type { color: #e5c07b; }
+.tiptap-editor pre .hljs-function .hljs-title,
+.tiptap-editor pre .hljs-title { color: #61afef; }
+.tiptap-editor pre .hljs-attr,
+.tiptap-editor pre .hljs-attribute { color: #d19a66; }
+.tiptap-editor pre .hljs-variable,
+.tiptap-editor pre .hljs-template-variable { color: #e06c75; }
+.tiptap-editor pre .hljs-deletion { color: #e06c75; }
+.tiptap-editor pre .hljs-meta { color: #56b6c2; }
+.tiptap-editor pre .hljs-emphasis { font-style: italic; }
+.tiptap-editor pre .hljs-strong { font-weight: bold; }
 
 /* ── Blockquote ──────────────────────────────────────────── */
 .tiptap-editor blockquote {

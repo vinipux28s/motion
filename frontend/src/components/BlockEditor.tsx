@@ -9,10 +9,11 @@ import Highlight from "@tiptap/extension-highlight";
 import Typography from "@tiptap/extension-typography";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
-import TextStyle from "@tiptap/extension-text-style";
+import { TextStyle } from "@tiptap/extension-text-style";
 import Color from "@tiptap/extension-color";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
-import Table from "@tiptap/extension-table";
+import { mergeAttributes } from "@tiptap/core";
+import { Table } from "@tiptap/extension-table";
 import TableRow from "@tiptap/extension-table-row";
 import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
@@ -174,7 +175,25 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         Typography,
         TextStyle,
         Color,
-        CodeBlockLowlight.configure({
+        CodeBlockLowlight.extend({
+          renderHTML({ node, HTMLAttributes }) {
+            return [
+              "pre",
+              mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
+                "data-language": node.attrs.language || "plain",
+              }),
+              [
+                "code",
+                {
+                  class: node.attrs.language
+                    ? this.options.languageClassPrefix + node.attrs.language
+                    : null,
+                },
+                0,
+              ],
+            ];
+          },
+        }).configure({
           lowlight: createLowlight(common),
         }),
         Table.configure({
