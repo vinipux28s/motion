@@ -64,6 +64,7 @@ export function FloatingToolbar({ editor, pageId }: FloatingToolbarProps) {
   const handleAiAction = useCallback(
     async (action: AiAction, language?: string) => {
       const { apiKey, model } = useAiStore.getState();
+      const effectiveKey = (await import("@/lib/ai-service")).getEffectiveApiKey(apiKey);
       const { from, to } = editor.state.selection;
       const selectedText = editor.state.doc.textBetween(from, to, "\n");
 
@@ -75,7 +76,7 @@ export function FloatingToolbar({ editor, pageId }: FloatingToolbarProps) {
       setAiLoading(true);
       setAiError(null);
 
-      const result = await callGroq(apiKey, { action, text: selectedText, language }, model);
+      const result = await callGroq(effectiveKey, { action, text: selectedText, language }, model);
 
       setAiLoading(false);
 

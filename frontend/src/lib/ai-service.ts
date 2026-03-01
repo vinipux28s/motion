@@ -8,6 +8,23 @@
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_MODEL = "llama-3.3-70b-versatile";
 
+/**
+ * Resolve the API key from, in priority order:
+ * 1. VITE_GROQ_API_KEY env var (build-time via Vite / .env file)
+ * 2. User-specified key from the AI store (localStorage)
+ */
+export function getEffectiveApiKey(storeKey: string): string {
+  return (
+    (import.meta as any).env?.VITE_GROQ_API_KEY ||
+    storeKey
+  );
+}
+
+/** Returns true when the key comes from an environment variable */
+export function isApiKeyFromEnv(): boolean {
+  return !!(import.meta as any).env?.VITE_GROQ_API_KEY;
+}
+
 export type AiAction =
   | "improve"
   | "proofread"

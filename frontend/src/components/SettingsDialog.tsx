@@ -25,7 +25,7 @@ import {
   type KeyBinding,
 } from "@/stores/shortcut-store";
 import { useAiStore } from "@/stores/ai-store";
-import { GROQ_MODELS } from "@/lib/ai-service";
+import { GROQ_MODELS, isApiKeyFromEnv } from "@/lib/ai-service";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -196,6 +196,7 @@ function AppearanceTab() {
 function AiSettingsSection() {
   const { apiKey, model, setApiKey, setModel } = useAiStore();
   const [showKey, setShowKey] = useState(false);
+  const envKey = isApiKeyFromEnv();
 
   return (
     <div className="space-y-4">
@@ -215,28 +216,47 @@ function AiSettingsSection() {
           </a>
           .
         </p>
+
+        {envKey && (
+          <div className="flex items-center gap-2 rounded-lg bg-green-500/10 border border-green-500/20 px-3 py-2 mb-3">
+            <span className="text-green-500 text-xs">●</span>
+            <span className="text-xs text-green-600 dark:text-green-400">
+              API key loaded from environment variable (VITE_GROQ_API_KEY)
+            </span>
+          </div>
+        )}
+
         <div className="flex gap-2">
           <div className="relative flex-1">
             <input
               type={showKey ? "text" : "password"}
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
+              value={envKey ? "••••••••••••••••" : apiKey}
+              onChange={(e) => !envKey && setApiKey(e.target.value)}
               placeholder="gsk_..."
+              disabled={envKey}
               className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
                          px-3 py-1.5 text-sm text-[var(--color-text)] font-mono
                          outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50
-                         placeholder:text-[var(--color-text-muted)]"
+                         placeholder:text-[var(--color-text-muted)] disabled:opacity-50"
             />
           </div>
-          <button
-            onClick={() => setShowKey(!showKey)}
-            className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs
-                       text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]
-                       transition-colors cursor-pointer"
-          >
-            {showKey ? "Hide" : "Show"}
-          </button>
+          {!envKey && (
+            <button
+              onClick={() => setShowKey(!showKey)}
+              className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs
+                         text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]
+                         transition-colors cursor-pointer"
+            >
+              {showKey ? "Hide" : "Show"}
+            </button>
+          )}
         </div>
+
+        {!envKey && (
+          <p className="text-[10px] text-[var(--color-text-muted)] mt-1.5">
+            Tip: Set <code className="px-1 py-0.5 bg-[var(--color-surface)] rounded text-[10px]">VITE_GROQ_API_KEY</code> environment variable to avoid storing the key in the app.
+          </p>
+        )}
       </div>
       <div>
         <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
