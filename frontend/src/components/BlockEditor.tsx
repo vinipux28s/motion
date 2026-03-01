@@ -96,6 +96,11 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     return text.split(/\s+/).filter(Boolean).length;
   }, [pageProps.content]);
 
+  const readingTime = useMemo(() => {
+    const mins = Math.max(1, Math.ceil(wordCount / 200));
+    return `${mins} min read`;
+  }, [wordCount]);
+
   const breadcrumbs = useMemo(() => getBreadcrumbs(pageId), [pageId, getBreadcrumbs, blocks]);
 
   // Listen for "Sub-page" slash command
@@ -297,6 +302,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           {/* Word count */}
           <span className="text-[var(--color-text-muted)] tabular-nums">
             {wordCount} {wordCount === 1 ? "word" : "words"}
+          </span>
+
+          <span className="text-[var(--color-border)]">·</span>
+
+          <span className="text-[var(--color-text-muted)]">
+            {readingTime}
           </span>
 
           <span className="text-[var(--color-border)]">·</span>
