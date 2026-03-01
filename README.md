@@ -2,6 +2,54 @@
 
 A **local-first**, lightning-fast Notion clone built with Tauri, React, and .NET.
 
+## Features
+
+### Editor
+- **Rich text editing** — Bold, italic, underline, strikethrough, highlight, text color, background color
+- **Block types** — Headings (H1-H3), paragraphs, bullet/numbered lists, task lists, code blocks (syntax-highlighted), blockquotes, tables, images, dividers, callouts, toggle blocks, superscript, subscript
+- **Slash commands** — Type `/` for an 18-item command menu with hover previews
+- **Floating toolbar** — Selection-based formatting, turn-into block types, AI actions, text/background colors
+- **Image support** — Paste from clipboard, drag-and-drop files, URL embedding
+- **Code blocks** — Syntax highlighting (lowlight), language label badge, One Dark + GitHub themes
+- **Tables** — Resizable columns with full header/cell support
+- **Callouts** — Info/warning/tip/error variants with icons
+- **Toggle blocks** — Collapsible content sections
+
+### AI (Groq)
+- **8 AI actions** — Improve, proofread, explain, summarize, reformat, shorten, lengthen, translate
+- **13 languages** — Translation support via floating toolbar
+- **4 models** — Llama 3.3 70B (default), Llama 3.1 8B, Gemma 2 9B, Mixtral 8x7B
+- **Configurable** — API key and model selection in settings
+
+### Pages & Navigation
+- **Nested pages** — Infinite depth with collapsible sidebar tree
+- **Favorites** — Star pages for quick access, dedicated favorites section
+- **Page history** — Back/forward navigation buttons
+- **Breadcrumbs** — Full path navigation with clickable ancestors
+- **Command palette** — `⌘K` for quick search, page switching, theme toggling
+- **Last visited** — Automatically restores your last open page
+- **Page templates** — 8 built-in templates (Meeting Notes, To-Do, Journal, Project Plan, etc.)
+- **Table of contents** — Live heading outline panel with click-to-scroll
+- **Page lock** — Read-only mode to prevent accidental edits
+
+### Themes & Customization
+- **Dark & light themes** — Full color system with CSS variables
+- **System theme** — Follows OS preference
+- **Syntax highlighting** — One Dark (dark) and GitHub (light) code themes
+- **Configurable shortcuts** — 12 editable keyboard bindings
+- **Focus mode** — Distraction-free writing with hidden sidebar
+
+### Export
+- **Copy as text/HTML/Markdown** — Three clipboard formats
+- **Export as .md** — Download complete Markdown file
+- **Print / PDF** — Styled print preview with browser Save as PDF
+
+### Data Management
+- **Trash system** — Soft delete with restore and permanent delete
+- **Reading time** — Word count and estimated reading time in header
+- **Full-text search** — FTS5-powered search with sidebar filter
+- **Offline-first** — Works without internet, syncs when connected
+
 ## Architecture
 
 ```
@@ -59,10 +107,13 @@ Pages, paragraphs, headings, images, todos — they're all **blocks** with a uni
 |-------|-----------|
 | App Shell | Tauri v2 (Rust + Web) |
 | Frontend | React 19 + TypeScript |
-| Editor | TipTap (ProseMirror) |
+| Editor | TipTap v3 (ProseMirror) |
+| Styling | Tailwind CSS v4 |
 | State | Zustand + React Query |
+| Animations | Framer Motion |
+| UI Components | Radix UI + shadcn/ui |
 | CRDT Sync | Yjs + y-websocket |
-| Virtualization | @tanstack/react-virtual |
+| AI | Groq API (Llama 3.3) |
 | Local DB | SQLite (rusqlite, WAL, FTS5) |
 | Remote API | .NET 10 Minimal API + SignalR |
 | Remote DB | PostgreSQL 15 (EF Core) |
