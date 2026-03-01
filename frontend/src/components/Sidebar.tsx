@@ -9,14 +9,15 @@ import { Wifi, WifiOff, Loader2, Plus,
   Pencil,
   MoreHorizontal,
   Star,
-  Archive,
   ChevronRight,
   FilePlus,
   HardDrive,
+  RotateCcw,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useBlockStore } from "@/stores/block-store";
 import { useFavoritesStore } from "@/stores/favorites-store";
+import { useTrashStore } from "@/stores/trash-store";
 import { cn } from "@/lib/utils";
 import type { Block, BlockProperties } from "@/types";
 import {
@@ -41,6 +42,7 @@ import {
   TooltipProvider,
 } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useUIStore } from "@/stores/ui-store";
 import { toast } from "@/components/ui/toaster";
 import { useLocalStorage } from "@/hooks/use-local-storage";
@@ -338,6 +340,91 @@ function SyncIndicator() {
   );
 }
 
+// ── TrashList ─────────────────────────────────────────────────
+
+function TrashList({
+  onRestore,
+  onClose,
+}: {
+  onRestore: (item: import("@/stores/trash-store").TrashedPage) => void;
+  onClose: () => void;
+}) {
+  const { items, permanentDelete, emptyTrash } = useTrashStore();
+
+  if (items.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-2 py-8 text-center">
+        <Trash2 size={32} className="text-[var(--color-text-muted)]" />
+        <p className="text-sm text-[var(--color-text-muted)]">Trash is empty</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="max-h-64 overflow-y-auto space-y-1">
+        {items.map((item) => {
+          const title = item.parentTitle || "Untitled";
+          const date = new Date(item.deletedAt);
+          const ago = formatTimeAgo(date);
+          return (
+            <div
+              key={item.block.id}
+              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm
+                         hover:bg-[var(--color-sidebar-hover)] group/trash"
+            >
+              <FileText size={14} className="shrink-0 text-[var(--color-text-muted)]" />
+              <div className="flex-1 min-w-0">
+                <div className="truncate text-[var(--color-text)]">{title}</div>
+                <div className="text-[11px] text-[var(--color-text-muted)]">{ago}</div>
+              </div>
+              <button
+                onClick={() => onRestore(item)}
+                className="shrink-0 rounded-md p-1 text-[var(--color-text-muted)]
+                           hover:bg-[var(--color-accent)]/20 hover:text-[var(--color-accent)]
+                           opacity-0 group-hover/trash:opacity-100 transition-opacity"
+                title="Restore"
+              >
+                <RotateCcw size={13} />
+              </button>
+              <button
+                onClick={() => permanentDelete(item.block.id)}
+                className="shrink-0 rounded-md p-1 text-[var(--color-text-muted)]
+                           hover:bg-red-500/20 hover:text-red-400
+                           opacity-0 group-hover/trash:opacity-100 transition-opacity"
+                title="Delete permanently"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex justify-end border-t border-[var(--color-border)] pt-2">
+        <button
+          onClick={() => { emptyTrash(); onClose(); }}
+          className="text-xs text-red-400 hover:text-red-300 transition-colors cursor-pointer"
+        >
+          Empty trash
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function formatTimeAgo(date: Date): string {
+  const now = Date.now();
+  const diff = now - date.getTime();
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return date.toLocaleDateString();
+}
+
 // ── Sidebar ───────────────────────────────────────────────────
 
 export function Sidebar() {
@@ -363,6 +450,7 @@ export function Sidebar() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isCreatingPage, setIsCreatingPage] = useState(false);
   const [hoveredPageId, setHoveredPageId] = useState<string | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useLocalStorage<Record<string, boolean>>(
     "sidebar-expanded-pages",
     {},
@@ -458,8 +546,12 @@ export function Sidebar() {
       if ("stopPropagation" in e) e.stopPropagation();
       const page = blocks.get(pageId);
       const title = page ? getPageTitle(page) : "Untitled";
+      // Save to trash before deleting
+      if (page) {
+        useTrashStore.getState().moveToTrash(page, title);
+      }
       await deleteBlock(pageId);
-      toast({ message: `"${title}" deleted` });
+      toast({ message: `"${title}" moved to trash` });
     },
     [deleteBlock, blocks],
   );
@@ -546,9 +638,9 @@ export function Sidebar() {
                 <span>Workspace settings</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem>
-                <Archive size={14} />
-                <span>Archived pages</span>
+              <DropdownMenuItem onClick={() => setTrashOpen(true)}>
+                <Trash2 size={14} />
+                <span>Trash</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -702,6 +794,38 @@ export function Sidebar() {
           <SyncIndicator />
         </div>
       </aside>
+
+      {/* ── Trash Dialog ─────────────────────────────────── */}
+      <Dialog open={trashOpen} onOpenChange={setTrashOpen}>
+        <DialogContent className="max-w-md bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text)]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Trash2 size={16} />
+              Trash
+            </DialogTitle>
+          </DialogHeader>
+          <TrashList
+            onRestore={async (item) => {
+              if (!activeWorkspaceId) return;
+              try {
+                const props = JSON.parse(item.block.properties);
+                const restored = await createBlock({
+                  parentId: item.block.parent_id,
+                  type: item.block.type,
+                  properties: props,
+                  workspaceId: activeWorkspaceId,
+                });
+                openPage(activeWorkspaceId, restored.id);
+                toast({ message: `"${item.parentTitle || 'Page'}" restored`, duration: 2000 });
+              } catch (err) {
+                console.error("Failed to restore page:", err);
+                toast({ message: "Failed to restore page" });
+              }
+            }}
+            onClose={() => setTrashOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
     </TooltipProvider>
   );
 }
