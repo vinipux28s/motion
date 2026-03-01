@@ -37,6 +37,7 @@ import { useRecentsStore } from "@/stores/recents-store";
 import { cn } from "@/lib/utils";
 import type { BlockProperties } from "@/types";
 import { FloatingToolbar } from "./FloatingToolbar";
+import { TableToolbar } from "./TableToolbar";
 import { PageHeader } from "./PageHeader";
 import { toast } from "@/components/ui/toaster";
 import { htmlToMarkdown } from "@/lib/markdown-export";
@@ -175,6 +176,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const pageHistory = usePageHistory();
   const [showToc, setShowToc] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [isInTable, setIsInTable] = useState(false);
 
   // Track page visits in history + recents
   useEffect(() => {
@@ -394,6 +396,9 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               console.error("Failed to save content:", err)
             );
         }, SAVE_DEBOUNCE_MS);
+      },
+      onSelectionUpdate: ({ editor }) => {
+        setIsInTable(editor.isActive("table"));
       },
     },
     [pageId]
@@ -679,6 +684,13 @@ ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5re
 
         {/* Floating selection toolbar */}
         {editor && <FloatingToolbar editor={editor} />}
+
+        {/* Table toolbar — appears when cursor is in a table */}
+        {editor && isInTable && (
+          <div className="px-8 max-w-[720px] mx-auto w-full">
+            <TableToolbar editor={editor} />
+          </div>
+        )}
 
         {/* ── Editor body ───────────────────────── */}
         <div className="flex flex-1 overflow-hidden">
