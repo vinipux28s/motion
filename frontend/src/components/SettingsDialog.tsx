@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { Kbd } from "@/components/ui/kbd";
+import { useUIStore } from "@/stores/ui-store";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -135,7 +136,7 @@ function GeneralTab() {
 }
 
 function AppearanceTab() {
-  const [theme, setTheme] = useState<"dark" | "light" | "system">("dark");
+  const { theme, setTheme } = useUIStore();
 
   const themes = [
     { id: "dark" as const, label: "Dark", icon: Moon },
