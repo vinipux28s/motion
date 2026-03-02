@@ -1,4 +1,6 @@
 import { Node, mergeAttributes } from "@tiptap/core";
+import { ReactNodeViewRenderer } from "@tiptap/react";
+import { CalloutView } from "./callout-view";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -72,5 +74,9 @@ export const Callout = Node.create({
           return commands.toggleWrap(this.name);
         },
     };
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(CalloutView);
   },
 });
