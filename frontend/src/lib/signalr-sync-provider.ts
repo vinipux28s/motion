@@ -58,6 +58,7 @@ export class SignalRSyncProvider {
     // Hub event handlers
     this.connection.on("ReceiveUpdate", (update: { blockId: string; yjsUpdate: string; clientId: string }) => {
       if (update.blockId === this.blockId) {
+        console.log(`[SignalR Sync] ReceiveUpdate for ${this.blockId} from client ${update.clientId}`);
         const bytes = base64ToUint8Array(update.yjsUpdate);
         Y.applyUpdate(this.doc, bytes, "remote");
       }
@@ -117,9 +118,11 @@ export class SignalRSyncProvider {
   async connect(): Promise<void> {
     if (this.destroyed) return;
     this.setStatus("connecting");
+    console.log(`[SignalR Sync] Connecting to hub for block ${this.blockId}...`);
 
     try {
       await this.connection.start();
+      console.log(`[SignalR Sync] Connected successfully for block ${this.blockId}`);
       this.setStatus("connected");
       await this.joinAndRequestState();
     } catch (err) {
