@@ -1,9 +1,11 @@
 /**
  * Columns — Multi-column layout extension for TipTap.
  * Creates a side-by-side column layout (2 or 3 columns).
+ *
+ * Uses CSS grid via renderHTML + editor.css instead of React NodeViews
+ * to avoid the single-wrapper issue with NodeViewContent.
  */
 import { Node, mergeAttributes } from "@tiptap/core";
-import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewContent } from "@tiptap/react";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -16,8 +18,9 @@ declare module "@tiptap/core" {
 export const Columns = Node.create({
   name: "columns",
   group: "block",
-  content: "column+",
+  content: "column{2,}",
   defining: true,
+  isolating: true,
 
   addAttributes() {
     return {
@@ -30,18 +33,16 @@ export const Columns = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
+    const count = HTMLAttributes.count || 2;
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
         "data-type": "columns",
-        style: `display: grid; grid-template-columns: repeat(${HTMLAttributes.count || 2}, 1fr); gap: 16px;`,
+        "data-columns": String(count),
+        style: `grid-template-columns: repeat(${count}, 1fr);`,
       }),
       0,
     ];
-  },
-
-  addNodeView() {
-    return ReactNodeViewRenderer(ColumnsNodeView);
   },
 
   addCommands() {
@@ -63,26 +64,12 @@ export const Columns = Node.create({
   },
 });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function ColumnsNodeView(props: any) {
-  const count = props.node?.attrs?.count ?? 2;
-  return (
-    <NodeViewWrapper>
-      <div
-        className="grid gap-4 my-2"
-        style={{ gridTemplateColumns: `repeat(${count}, 1fr)` }}
-      >
-        <NodeViewContent />
-      </div>
-    </NodeViewWrapper>
-  );
-}
-
 export const Column = Node.create({
   name: "column",
   group: "",
   content: "block+",
   defining: true,
+  isolating: true,
 
   parseHTML() {
     return [{ tag: "div[data-type='column']" }];
