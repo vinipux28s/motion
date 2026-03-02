@@ -213,28 +213,6 @@ export function getSlashCommandItems(): SlashCommandItem[] {
         }
       },
     },
-
-    // ── Advanced ─────────────────────────────────────
-    {
-      title: "2 Columns",
-      description: "Side-by-side column layout",
-      icon: "columns2",
-      group: "Layout",
-      preview: `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div style="border:1px dashed var(--color-border);border-radius:4px;padding:8px;font-size:11px;text-align:center;opacity:0.5">Column 1</div><div style="border:1px dashed var(--color-border);border-radius:4px;padding:8px;font-size:11px;text-align:center;opacity:0.5">Column 2</div></div>`,
-      command: ({ editor, range }) => {
-        editor.chain().focus().deleteRange(range).setColumns(2).run();
-      },
-    },
-    {
-      title: "3 Columns",
-      description: "Three-column layout",
-      icon: "columns3",
-      group: "Layout",
-      preview: `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px"><div style="border:1px dashed var(--color-border);border-radius:4px;padding:6px;font-size:10px;text-align:center;opacity:0.5">Col 1</div><div style="border:1px dashed var(--color-border);border-radius:4px;padding:6px;font-size:10px;text-align:center;opacity:0.5">Col 2</div><div style="border:1px dashed var(--color-border);border-radius:4px;padding:6px;font-size:10px;text-align:center;opacity:0.5">Col 3</div></div>`,
-      command: ({ editor, range }) => {
-        editor.chain().focus().deleteRange(range).setColumns(3).run();
-      },
-    },
     {
       title: "Web Bookmark",
       description: "Save a link with preview",
@@ -263,6 +241,30 @@ export function getSlashCommandItems(): SlashCommandItem[] {
         }
       },
     },
+
+    // ── Layout ───────────────────────────────────────
+    {
+      title: "2 Columns",
+      description: "Side-by-side column layout",
+      icon: "columns2",
+      group: "Layout",
+      preview: `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div style="border:1px dashed var(--color-border);border-radius:4px;padding:8px;font-size:11px;text-align:center;opacity:0.5">Column 1</div><div style="border:1px dashed var(--color-border);border-radius:4px;padding:8px;font-size:11px;text-align:center;opacity:0.5">Column 2</div></div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setColumns(2).run();
+      },
+    },
+    {
+      title: "3 Columns",
+      description: "Three-column layout",
+      icon: "columns3",
+      group: "Layout",
+      preview: `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px"><div style="border:1px dashed var(--color-border);border-radius:4px;padding:6px;font-size:10px;text-align:center;opacity:0.5">Col 1</div><div style="border:1px dashed var(--color-border);border-radius:4px;padding:6px;font-size:10px;text-align:center;opacity:0.5">Col 2</div><div style="border:1px dashed var(--color-border);border-radius:4px;padding:6px;font-size:10px;text-align:center;opacity:0.5">Col 3</div></div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setColumns(3).run();
+      },
+    },
+
+    // ── Advanced ─────────────────────────────────────
     {
       title: "Equation",
       description: "Block math equation (LaTeX)",
@@ -277,7 +279,7 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       title: "Embed",
       description: "Embed a website or widget",
       icon: "globe",
-      group: "Media",
+      group: "Advanced",
       preview: `<div style="display:flex;align-items:center;justify-content:center;height:60px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">🌐 Website embed</span></div>`,
       command: ({ editor, range }) => {
         const url = window.prompt("Embed URL:");
@@ -313,6 +315,48 @@ export function getSlashCommandItems(): SlashCommandItem[] {
             .insertContent(`<a href="${url}">${url}</a>`)
             .run();
         }
+      },
+    },
+
+    // ── Components ───────────────────────────────────────────
+    {
+      title: "Breadcrumb",
+      description: "Show page hierarchy path",
+      icon: "chevron-right",
+      group: "Components",
+      preview: `<div style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--color-text-tertiary)"><span>Home</span><span>›</span><span>Page</span><span>›</span><span style="color:var(--color-text-secondary);font-weight:500">Current</span></div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setBreadcrumb().run();
+      },
+    },
+    {
+      title: "Button",
+      description: "Clickable button with a link",
+      icon: "square",
+      group: "Components",
+      preview: `<div style="display:inline-flex;align-items:center;gap:4px;padding:6px 14px;border-radius:6px;background:var(--color-accent);color:white;font-size:13px;font-weight:500">Button</div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setButtonBlock().run();
+      },
+    },
+    {
+      title: "Emoji",
+      description: "Insert an emoji",
+      icon: "smile",
+      group: "Components",
+      preview: `<div style="font-size:24px;text-align:center;padding:8px">😀</div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setEmoji("😀").run();
+      },
+    },
+    {
+      title: "Date",
+      description: "Insert a date with optional reminder",
+      icon: "calendar",
+      group: "Components",
+      preview: `<div style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:6px;background:var(--color-accent);opacity:0.15;font-size:13px"><span>📅</span><span style="font-weight:500;color:var(--color-accent)">Today</span></div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setDateBlock().run();
       },
     },
   ];

@@ -32,6 +32,15 @@ import {
   Video,
   Music,
   Link,
+  Columns2,
+  Columns3,
+  Bookmark,
+  File,
+  Sigma,
+  Globe,
+  Square,
+  Smile,
+  Calendar,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SlashCommandItem } from "@/extensions/slash-commands";
@@ -55,6 +64,16 @@ const ICON_MAP: Record<string, React.ReactNode> = {
   video: <Video size={18} />,
   music: <Music size={18} />,
   link: <Link size={18} />,
+  columns2: <Columns2 size={18} />,
+  columns3: <Columns3 size={18} />,
+  bookmark: <Bookmark size={18} />,
+  file: <File size={18} />,
+  sigma: <Sigma size={18} />,
+  globe: <Globe size={18} />,
+  "chevron-right": <ChevronRight size={18} />,
+  square: <Square size={18} />,
+  smile: <Smile size={18} />,
+  calendar: <Calendar size={18} />,
 };
 
 export interface SlashMenuRef {
