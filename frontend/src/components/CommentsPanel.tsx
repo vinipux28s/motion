@@ -213,7 +213,12 @@ function ThreadCard({
               type="text"
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleReply()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") handleReply();
+              }}
+              onKeyUp={(e) => e.stopPropagation()}
+              onKeyPress={(e) => e.stopPropagation()}
               placeholder="Reply..."
               className="flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)]
                          px-2 py-1 text-xs text-[var(--color-text)] outline-none
