@@ -49,6 +49,7 @@ export function onSyncStatusChange(listener: StatusListener): () => void {
 
 function setStatus(status: SyncStatus): void {
   if (currentStatus === status) return;
+  console.log(`[Sync] Status: ${currentStatus} → ${status}`);
   currentStatus = status;
   statusListeners.forEach((fn) => fn(status));
 }
@@ -231,6 +232,7 @@ let syncInterval: ReturnType<typeof setInterval> | null = null;
 
 export function startSyncLoop(intervalMs: number = 5000): void {
   if (syncInterval) return;
+  console.log(`[Sync] Starting sync loop (interval: ${intervalMs}ms)`);
   syncInterval = setInterval(flushSyncQueue, intervalMs);
 }
 
