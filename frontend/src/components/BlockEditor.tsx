@@ -30,6 +30,11 @@ import { FileBlock } from "@/extensions/file-block";
 import { MathBlock } from "@/extensions/math-block";
 import { Embed } from "@/extensions/embed";
 import { Comment } from "@/extensions/comment";
+import { Breadcrumb } from "@/extensions/breadcrumb";
+import { ButtonBlock } from "@/extensions/button-block";
+import { SyncedBlock } from "@/extensions/synced-block";
+import { EmojiNode } from "@/extensions/emoji-node";
+import { DateBlock } from "@/extensions/date-block";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock, MessageSquare } from "lucide-react";
 import {
@@ -52,6 +57,7 @@ import { PageHeader } from "./PageHeader";
 import { ImportDialog } from "./ImportDialog";
 import { toast } from "@/components/ui/toaster";
 import { htmlToMarkdown } from "@/lib/markdown-export";
+import { uploadToS3, isS3Configured } from "@/lib/s3-upload";
 import { connectToRemote, disconnectFromRemote, setWorkspaceId } from "@/lib/sync-engine";
 import { useUIStore } from "@/stores/ui-store";
 import {
@@ -179,6 +185,88 @@ function TableOfContents({ editor }: { editor: ReturnType<typeof useEditor> }) {
         ))}
       </ul>
     </nav>
+  );
+}
+
+// ── Floating Table Toolbar ───────────────────────────────────
+
+function FloatingTableToolbar({ editor }: { editor: ReturnType<typeof useEditor> }) {
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!editor) return;
+
+    const update = () => {
+      // Find the table node the cursor is inside
+      const { selection } = editor.state;
+      const $pos = selection.$from;
+
+      let tableNode: HTMLElement | null = null;
+      for (let depth = $pos.depth; depth >= 0; depth--) {
+        if ($pos.node(depth).type.name === "table") {
+          const domNode = editor.view.nodeDOM($pos.before(depth));
+          if (domNode instanceof HTMLElement) {
+            tableNode = domNode;
+          }
+          break;
+        }
+      }
+
+      if (!tableNode) {
+        setPos(null);
+        return;
+      }
+
+      // Position toolbar above the table, inside the scrollable container
+      const scrollContainer = editor.view.dom.closest(".overflow-y-auto");
+      if (!scrollContainer) {
+        setPos(null);
+        return;
+      }
+
+      const containerRect = scrollContainer.getBoundingClientRect();
+      const tableRect = tableNode.getBoundingClientRect();
+
+      setPos({
+        top: tableRect.top - containerRect.top + scrollContainer.scrollTop - 40,
+        left: tableRect.left - containerRect.left,
+        width: tableRect.width,
+      });
+    };
+
+    update();
+    editor.on("selectionUpdate", update);
+    editor.on("update", update);
+
+    // Also update on scroll
+    const scrollEl = editor.view.dom.closest(".overflow-y-auto");
+    const onScroll = () => update();
+    scrollEl?.addEventListener("scroll", onScroll, { passive: true });
+
+    return () => {
+      editor.off("selectionUpdate", update);
+      editor.off("update", update);
+      scrollEl?.removeEventListener("scroll", onScroll);
+    };
+  }, [editor]);
+
+  if (!pos || !editor) return null;
+
+  return (
+    <div
+      ref={toolbarRef}
+      className="absolute z-20 flex justify-center pointer-events-none"
+      style={{
+        top: `${pos.top}px`,
+        left: `${pos.left}px`,
+        width: `${pos.width}px`,
+      }}
+    >
+      <div className="pointer-events-auto">
+        <TableToolbar editor={editor} />
+      </div>
+    </div>
   );
 }
 
@@ -354,6 +442,11 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     MathBlock,
     Embed,
     Comment,
+    Breadcrumb,
+    ButtonBlock,
+    SyncedBlock,
+    EmojiNode,
+    DateBlock,
     SlashCommands.configure({
       suggestion: {
         items: ({ query }: { query: string }) =>
@@ -398,16 +491,26 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               const file = item.getAsFile();
               if (!file) return false;
 
-              const reader = new FileReader();
-              reader.onload = (e) => {
-                const src = e.target?.result as string;
-                view.dispatch(
-                  view.state.tr.replaceSelectionWith(
-                    view.state.schema.nodes.image.create({ src })
-                  )
-                );
-              };
-              reader.readAsDataURL(file);
+              if (isS3Configured()) {
+                uploadToS3(file, { prefix: "images" }).then((src) => {
+                  view.dispatch(
+                    view.state.tr.replaceSelectionWith(
+                      view.state.schema.nodes.image.create({ src })
+                    )
+                  );
+                }).catch(() => toast({ message: "Upload failed" }));
+              } else {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                  const src = e.target?.result as string;
+                  view.dispatch(
+                    view.state.tr.replaceSelectionWith(
+                      view.state.schema.nodes.image.create({ src })
+                    )
+                  );
+                };
+                reader.readAsDataURL(file);
+              }
               return true;
             }
           }
@@ -421,23 +524,37 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           if (!file.type.startsWith("image/")) return false;
 
           event.preventDefault();
-          const reader = new FileReader();
-          reader.onload = (e) => {
-            const src = e.target?.result as string;
-            const pos = view.posAtCoords({
-              left: event.clientX,
-              top: event.clientY,
-            });
-            if (pos) {
-              view.dispatch(
-                view.state.tr.insert(
-                  pos.pos,
-                  view.state.schema.nodes.image.create({ src })
-                )
-              );
-            }
-          };
-          reader.readAsDataURL(file);
+          const dropPos = view.posAtCoords({
+            left: event.clientX,
+            top: event.clientY,
+          });
+
+          if (isS3Configured()) {
+            uploadToS3(file, { prefix: "images" }).then((src) => {
+              if (dropPos) {
+                view.dispatch(
+                  view.state.tr.insert(
+                    dropPos.pos,
+                    view.state.schema.nodes.image.create({ src })
+                  )
+                );
+              }
+            }).catch(() => toast({ message: "Upload failed" }));
+          } else {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+              const src = e.target?.result as string;
+              if (dropPos) {
+                view.dispatch(
+                  view.state.tr.insert(
+                    dropPos.pos,
+                    view.state.schema.nodes.image.create({ src })
+                  )
+                );
+              }
+            };
+            reader.readAsDataURL(file);
+          }
           return true;
         },
       },
@@ -773,17 +890,14 @@ ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5re
         {/* Floating selection toolbar */}
         {editor && <FloatingToolbar editor={editor} pageId={pageId} />}
 
-        {/* Table toolbar — appears when cursor is in a table */}
-        {editor && isInTable && (
-          <div className="px-8 max-w-[720px] mx-auto w-full">
-            <TableToolbar editor={editor} />
-          </div>
-        )}
-
         {/* ── Editor body ───────────────────────── */}
         <div className="flex flex-1 overflow-hidden">
-          <div className="flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden relative">
             <EditorContent editor={editor} />
+            {/* Table toolbar — floats above the active table */}
+            {editor && isInTable && (
+              <FloatingTableToolbar editor={editor} />
+            )}
           </div>
 
           {/* ── Table of Contents ──────────────── */}
