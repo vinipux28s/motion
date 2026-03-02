@@ -1,6 +1,6 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewContent } from "@tiptap/react";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -23,8 +23,8 @@ export const Details = Node.create({
   addAttributes() {
     return {
       open: {
-        default: true,
-        parseHTML: (el) => (el as HTMLDetailsElement).open !== false,
+        default: false,
+        parseHTML: (el) => (el as HTMLDetailsElement).hasAttribute("open"),
         renderHTML: (attrs) => (attrs.open ? { open: "true" } : {}),
       },
     };
@@ -68,11 +68,15 @@ export const Details = Node.create({
 
 /* ── Details NodeView (React) ────────────────────────────── */
 
-function DetailsNodeView({ node, updateAttributes }: {
-  node: { attrs: { open: boolean } };
-  updateAttributes: (attrs: Record<string, unknown>) => void;
-}) {
-  const [isOpen, setIsOpen] = useState(node.attrs.open !== false);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function DetailsNodeView(props: any) {
+  const { node, updateAttributes } = props;
+  const [isOpen, setIsOpen] = useState(!!node.attrs.open);
+
+  // Sync with node attrs when they change externally
+  useEffect(() => {
+    setIsOpen(!!node.attrs.open);
+  }, [node.attrs.open]);
 
   const toggle = useCallback(() => {
     const next = !isOpen;
@@ -86,6 +90,7 @@ function DetailsNodeView({ node, updateAttributes }: {
         "details-toggle border border-[var(--color-border)] rounded-lg my-2",
         "bg-[var(--color-bg-secondary)]",
       )}
+      data-details-open={isOpen ? "true" : "false"}
     >
       <div className="flex items-start">
         <button
@@ -99,13 +104,9 @@ function DetailsNodeView({ node, updateAttributes }: {
             className={cn("transition-transform duration-150", isOpen && "rotate-90")}
           />
         </button>
-        <NodeViewContent
-          className={cn(
-            "flex-1 min-w-0",
-            // When closed, hide the detailsContent (2nd child)
-            !isOpen && "[&>*:nth-child(n+2)]:hidden",
-          )}
-        />
+        <div className="flex-1 min-w-0">
+          <NodeViewContent />
+        </div>
       </div>
     </NodeViewWrapper>
   );
