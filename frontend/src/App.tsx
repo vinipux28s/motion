@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2 } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { BlockEditor } from './components/BlockEditor';
+import { TabBar } from './components/TabBar';
 import { PagePeek } from './components/PagePeek';
 import { EmptyState } from './components/EmptyState';
 import { CommandPalette } from './components/CommandPalette';
@@ -11,6 +12,7 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { useBlockStore } from './stores/block-store';
 import { useWorkspaceStore } from './stores/workspace-store';
 import { useUIStore } from './stores/ui-store';
+import { useTabStore } from './stores/tab-store';
 import { startSyncLoop, stopSyncLoop } from './lib/sync-engine';
 import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
 import { useLocalStorage } from './hooks/use-local-storage';
@@ -34,19 +36,49 @@ const queryClient = new QueryClient({
 
 function AppLayout() {
   const activePageId = useBlockStore((s) => s.activePageId);
+  const blocks = useBlockStore((s) => s.blocks);
   useWorkspaceStore((s) => s.activeWorkspaceId);
   useKeyboardShortcuts();
 
   const settingsOpen = useUIStore((s) => s.settingsOpen);
   const closeSettings = useUIStore((s) => s.closeSettings);
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
-  const sidebarLocked = useUIStore((s) => s.sidebarLocked);
   const sidebarHovered = useUIStore((s) => s.sidebarHovered);
   const setSidebarHovered = useUIStore((s) => s.setSidebarHovered);
   const focusMode = useUIStore((s) => s.focusMode);
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
 
-  const showFloatingSidebar = sidebarCollapsed && sidebarHovered && !sidebarLocked;
+  const openTab = useTabStore((s) => s.openTab);
+  const updateTabMeta = useTabStore((s) => s.updateTabMeta);
+
+  // Auto-open a tab when a page is opened
+  useEffect(() => {
+    if (!activePageId) return;
+    const page = blocks.get(activePageId);
+    let title = "Untitled";
+    let emoji: string | null = null;
+    if (page) {
+      try {
+        const props = JSON.parse(page.properties);
+        title = props.text || "Untitled";
+        emoji = props.emoji || null;
+      } catch { /* */ }
+    }
+    openTab(activePageId, title, emoji);
+  }, [activePageId]);
+
+  // Keep tab meta in sync with block changes
+  useEffect(() => {
+    if (!activePageId) return;
+    const page = blocks.get(activePageId);
+    if (!page) return;
+    try {
+      const props = JSON.parse(page.properties);
+      updateTabMeta(activePageId, props.text || "Untitled", props.emoji || null);
+    } catch { /* */ }
+  }, [activePageId, blocks]);
+
+  const showFloatingSidebar = sidebarCollapsed && sidebarHovered;
 
   const [sidebarWidth, setSidebarWidth] = useLocalStorage('sidebar-width', 260);
   const isResizing = useRef(false);
@@ -148,6 +180,9 @@ function AppLayout() {
 
         {/* ── Main content ─────────────── */}
         <main className="flex-1 flex flex-col overflow-hidden relative">
+          {/* Tab bar */}
+          <TabBar />
+
           {/* Sidebar toggle */}
           <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1">
             <Tooltip>
