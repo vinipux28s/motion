@@ -50,6 +50,7 @@ export const BlockHandle = Extension.create({
               { label: "Move down", icon: "↓", action: "movedown" },
               { separator: true },
               { label: "Copy block", icon: "📄", action: "copy" },
+              { label: "Copy link to block", icon: "🔗", action: "copylink" },
             ];
 
             for (const item of actions) {
@@ -135,12 +136,16 @@ export const BlockHandle = Extension.create({
                 break;
               }
               case "copy": {
-                const html = editor.view.dom.querySelector(".ProseMirror")?.innerHTML;
-                if (html) {
-                  // Simple: copy the text content
-                  const text = node.textContent;
-                  navigator.clipboard.writeText(text);
-                }
+                const text = node.textContent;
+                navigator.clipboard.writeText(text);
+                break;
+              }
+              case "copylink": {
+                // Build a deep link: motion://page/<pageId>?block=<pos>
+                // For now use a simple format that can be parsed on navigation
+                const pageId = (window as unknown as Record<string, string>).__motionActivePageId ?? "";
+                const link = `motion://page/${pageId}?blockPos=${currentBlockPos}`;
+                navigator.clipboard.writeText(link);
                 break;
               }
             }
@@ -226,6 +231,106 @@ export const BlockHandle = Extension.create({
             menu.style.left = `${rect.left - containerRect.left - 4}px`;
           });
 
+          // ── Drag-and-drop ─────────────────────────────
+          handle.setAttribute("draggable", "true");
+          handle.style.cursor = "grab";
+
+          const dropIndicator = document.createElement("div");
+          dropIndicator.className = "block-drop-indicator";
+          dropIndicator.style.display = "none";
+
+          setTimeout(() => {
+            const container = getEditorContainer();
+            if (container) container.appendChild(dropIndicator);
+          }, 110);
+
+          let dragSourcePos: number | null = null;
+
+          handle.addEventListener("dragstart", (e) => {
+            if (currentBlockPos === null) return;
+            dragSourcePos = currentBlockPos;
+            handle.style.opacity = "0.5";
+            e.dataTransfer!.effectAllowed = "move";
+            e.dataTransfer!.setData("text/plain", String(currentBlockPos));
+          });
+
+          handle.addEventListener("dragend", () => {
+            handle.style.opacity = "1";
+            dropIndicator.style.display = "none";
+            dragSourcePos = null;
+          });
+
+          const handleDragOver = (e: DragEvent) => {
+            e.preventDefault();
+            e.dataTransfer!.dropEffect = "move";
+            if (editor.isDestroyed || !editor.view) return;
+            const { view } = editor;
+            const editorRect = view.dom.getBoundingClientRect();
+            const pos = view.posAtCoords({ left: editorRect.left + 10, top: e.clientY });
+            if (!pos) return;
+            try {
+              const resolved = view.state.doc.resolve(pos.pos);
+              const blockPos = resolved.before(1);
+              const domNode = view.nodeDOM(blockPos);
+              if (domNode && domNode instanceof HTMLElement) {
+                const nodeRect = domNode.getBoundingClientRect();
+                const containerRect = view.dom.parentElement!.getBoundingClientRect();
+                const midY = nodeRect.top + nodeRect.height / 2;
+                const indicatorY = e.clientY < midY
+                  ? nodeRect.top - containerRect.top
+                  : nodeRect.bottom - containerRect.top;
+                dropIndicator.style.display = "block";
+                dropIndicator.style.top = `${indicatorY}px`;
+              }
+            } catch { /* ignore */ }
+          };
+
+          const handleDrop = (e: DragEvent) => {
+            e.preventDefault();
+            dropIndicator.style.display = "none";
+            if (dragSourcePos === null || editor.isDestroyed || !editor.view) return;
+            const { view } = editor;
+            const { state } = view;
+            const editorRect = view.dom.getBoundingClientRect();
+            const pos = view.posAtCoords({ left: editorRect.left + 10, top: e.clientY });
+            if (!pos) return;
+            try {
+              const resolved = state.doc.resolve(pos.pos);
+              const targetBlockPos = resolved.before(1);
+              const sourceNode = state.doc.nodeAt(dragSourcePos);
+              if (!sourceNode || targetBlockPos === dragSourcePos) return;
+
+              const targetNode = state.doc.nodeAt(targetBlockPos);
+              if (!targetNode) return;
+
+              const targetDom = view.nodeDOM(targetBlockPos);
+              const midY = targetDom instanceof HTMLElement
+                ? targetDom.getBoundingClientRect().top + targetDom.getBoundingClientRect().height / 2
+                : 0;
+              const insertAfter = e.clientY >= midY;
+
+              let tr = state.tr;
+              // Copy the source node first
+              const nodeCopy = sourceNode.copy(sourceNode.content);
+              // Delete the source
+              tr = tr.delete(dragSourcePos, dragSourcePos + sourceNode.nodeSize);
+              // Recalculate insertion position after deletion
+              const mappedTarget = tr.mapping.map(
+                insertAfter ? targetBlockPos + targetNode.nodeSize : targetBlockPos
+              );
+              const insertPos = Math.min(mappedTarget, tr.doc.content.size);
+              tr = tr.insert(insertPos, nodeCopy);
+              view.dispatch(tr);
+            } catch (err) {
+              console.warn("[BlockHandle] Drop failed:", err);
+            }
+            dragSourcePos = null;
+          };
+
+          const handleDragLeave = () => {
+            dropIndicator.style.display = "none";
+          };
+
           // Close menu on click outside
           const handleDocClick = (e: MouseEvent) => {
             if (!menu.contains(e.target as Node) && !handle.contains(e.target as Node)) {
@@ -237,6 +342,9 @@ export const BlockHandle = Extension.create({
           if (viewDom) {
             viewDom.addEventListener("mousemove", handleMouseMove);
             viewDom.addEventListener("mouseleave", handleMouseLeave);
+            viewDom.addEventListener("dragover", handleDragOver);
+            viewDom.addEventListener("drop", handleDrop);
+            viewDom.addEventListener("dragleave", handleDragLeave);
           }
           document.addEventListener("mousedown", handleDocClick);
 
@@ -245,10 +353,14 @@ export const BlockHandle = Extension.create({
               if (viewDom) {
                 viewDom.removeEventListener("mousemove", handleMouseMove);
                 viewDom.removeEventListener("mouseleave", handleMouseLeave);
+                viewDom.removeEventListener("dragover", handleDragOver);
+                viewDom.removeEventListener("drop", handleDrop);
+                viewDom.removeEventListener("dragleave", handleDragLeave);
               }
               document.removeEventListener("mousedown", handleDocClick);
               handle.remove();
               menu.remove();
+              dropIndicator.remove();
             },
           };
         },
