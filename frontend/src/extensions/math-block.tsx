@@ -5,6 +5,8 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 import { ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import { useState, useCallback, useEffect, useRef } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { cn } from "@/lib/utils";
 
 declare module "@tiptap/core" {
@@ -68,12 +70,23 @@ function MathBlockNodeView(props: any) {
   const [editing, setEditing] = useState(false);
   const [latex, setLatex] = useState(node.attrs.content);
   const [rendered, setRendered] = useState("");
+  const [renderError, setRenderError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Render LaTeX to HTML (simple rendering without full KaTeX dependency)
+  // Render LaTeX to HTML using KaTeX
   useEffect(() => {
-    // Use a simple rendering approach - display the LaTeX formula styled
-    setRendered(node.attrs.content);
+    try {
+      const html = katex.renderToString(node.attrs.content || "", {
+        displayMode: true,
+        throwOnError: false,
+        errorColor: "#ef4444",
+      });
+      setRendered(html);
+      setRenderError(null);
+    } catch (err) {
+      setRenderError(String(err));
+      setRendered("");
+    }
   }, [node.attrs.content]);
 
   const handleSave = useCallback(() => {
@@ -130,8 +143,17 @@ function MathBlockNodeView(props: any) {
             </div>
           </div>
         ) : (
-          <div className="font-mono text-lg text-[var(--color-text)] py-2 select-none">
-            {rendered || <span className="text-[var(--color-text-muted)] italic">Empty equation</span>}
+          <div className="py-2 select-none">
+            {rendered ? (
+              <div
+                className="math-rendered"
+                dangerouslySetInnerHTML={{ __html: rendered }}
+              />
+            ) : renderError ? (
+              <div className="text-xs text-red-400 font-mono">{renderError}</div>
+            ) : (
+              <span className="text-[var(--color-text-muted)] italic">Empty equation</span>
+            )}
           </div>
         )}
       </div>
