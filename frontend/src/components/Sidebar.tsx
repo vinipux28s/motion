@@ -15,8 +15,6 @@ import { Wifi, WifiOff, Loader2, Plus,
   RotateCcw,
   LayoutTemplate,
   ChevronsLeft,
-  Pin,
-  PinOff,
   Clock,
   PanelRight,
   Columns2,
@@ -278,6 +276,14 @@ function PageTreeItem({
             <span>Duplicate</span>
             <ContextMenuShortcut>⌘D</ContextMenuShortcut>
           </ContextMenuItem>
+          <ContextMenuItem onClick={() => {
+            const link = `motion://page/${page.id}`;
+            navigator.clipboard.writeText(link);
+            toast({ message: "Link copied", duration: 2000 });
+          }}>
+            <Copy size={14} />
+            <span>Copy link</span>
+          </ContextMenuItem>
           <ContextMenuItem>
             <Pencil size={14} />
             <span>Rename</span>
@@ -488,8 +494,6 @@ export function Sidebar() {
   );
   const openSettings = useUIStore((s) => s.openSettings);
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
-  const sidebarLocked = useUIStore((s) => s.sidebarLocked);
-  const toggleSidebarLock = useUIStore((s) => s.toggleSidebarLock);
 
   const toggleExpanded = useCallback(
     (id: string) => {
@@ -665,50 +669,19 @@ export function Sidebar() {
           </select>
 
           <div className="flex items-center gap-0.5">
-            {/* Lock / Unlock sidebar */}
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
-                  onClick={toggleSidebarLock}
+                  onClick={openSettings}
                   className="rounded-md p-1 text-[var(--color-text-tertiary)]
                              hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
                              transition-colors duration-100"
                 >
-                  {sidebarLocked ? <Pin size={14} /> : <PinOff size={14} />}
+                  <Settings size={15} />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {sidebarLocked ? "Unlock sidebar (float on hover)" : "Lock sidebar open"}
-              </TooltipContent>
+              <TooltipContent side="bottom">Settings</TooltipContent>
             </Tooltip>
-
-            <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      className="rounded-md p-1 text-[var(--color-text-tertiary)]
-                                 hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
-                                 transition-colors duration-100"
-                    >
-                      <Settings size={15} />
-                    </button>
-                  </DropdownMenuTrigger>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">Settings</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={openSettings}>
-                  <Settings size={14} />
-                  <span>Workspace settings</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setTrashOpen(true)}>
-                  <Trash2 size={14} />
-                  <span>Trash</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
 
             {/* Close sidebar */}
             <Tooltip>
@@ -916,6 +889,17 @@ export function Sidebar() {
               <Kbd className="ml-2">⌘N</Kbd>
             </TooltipContent>
           </Tooltip>
+
+          <button
+            onClick={() => setTrashOpen(true)}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm
+                       text-[var(--color-text-tertiary)]
+                       hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text)]
+                       transition-colors duration-100 cursor-pointer"
+          >
+            <Trash2 size={15} />
+            <span>Trash</span>
+          </button>
 
           {/* Sync status indicator */}
           <SyncIndicator />
