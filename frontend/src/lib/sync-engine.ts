@@ -147,7 +147,6 @@ export async function connectToRemote(
   });
 
   provider.onStatusChange((providerStatus) => {
-    console.log(`[Sync] Page ${pageId}: ${providerStatus}`);
     switch (providerStatus) {
       case 'connected':
         setStatus('online');

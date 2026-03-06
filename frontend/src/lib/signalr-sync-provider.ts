@@ -20,16 +20,22 @@ export interface SignalRProviderOptions {
   blockId: string;
   /** Auto-connect on creation (default: true) */
   autoConnect?: boolean;
-  /** Reconnect interval in ms (default: 5000) */
-  reconnectInterval?: number;
+  /** Maximum number of connection attempts before giving up (default: 5) */
+  maxRetries?: number;
 }
 
 export type ProviderStatus = "disconnected" | "connecting" | "connected" | "error";
 type StatusListener = (status: ProviderStatus) => void;
 
+/** Exponential backoff retry delays: 2s, 4s, 8s, 16s, 30s */
+const RETRY_DELAYS = [2000, 4000, 8000, 16000, 30000];
+
 /**
  * Custom Yjs sync provider that communicates with the .NET SyncHub via SignalR.
  * Replaces y-websocket since y-websocket uses a binary protocol incompatible with SignalR.
+ *
+ * Gracefully handles missing backend: uses exponential backoff and stops retrying
+ * after maxRetries to prevent console spam.
  */
 export class SignalRSyncProvider {
   private connection: signalR.HubConnection;
@@ -41,24 +47,24 @@ export class SignalRSyncProvider {
   private _status: ProviderStatus = "disconnected";
   private statusListeners = new Set<StatusListener>();
   private destroyed = false;
+  private retryCount = 0;
+  private maxRetries: number;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(doc: Y.Doc, options: SignalRProviderOptions) {
     this.doc = doc;
     this.workspaceId = options.workspaceId;
     this.blockId = options.blockId;
+    this.maxRetries = options.maxRetries ?? 5;
 
     this.connection = new signalR.HubConnectionBuilder()
       .withUrl(options.hubUrl)
-      .withAutomaticReconnect({
-        nextRetryDelayInMilliseconds: () => options.reconnectInterval ?? 5000,
-      })
-      .configureLogging(signalR.LogLevel.Warning)
+      .configureLogging(signalR.LogLevel.None) // suppress internal SignalR logs
       .build();
 
     // Hub event handlers
     this.connection.on("ReceiveUpdate", (update: { blockId: string; yjsUpdate: string; clientId: string }) => {
       if (update.blockId === this.blockId) {
-        console.log(`[SignalR Sync] ReceiveUpdate for ${this.blockId} from client ${update.clientId}`);
         const bytes = base64ToUint8Array(update.yjsUpdate);
         Y.applyUpdate(this.doc, bytes, "remote");
       }
@@ -72,21 +78,18 @@ export class SignalRSyncProvider {
     });
 
     // Connection lifecycle
-    this.connection.onreconnecting(() => this.setStatus("connecting"));
-    this.connection.onreconnected(() => {
-      this.setStatus("connected");
-      void this.joinAndRequestState();
-    });
     this.connection.onclose(() => {
-      if (!this.destroyed) this.setStatus("disconnected");
+      if (!this.destroyed) {
+        this.setStatus("disconnected");
+        this.scheduleRetry();
+      }
     });
 
     // Listen for local Yjs updates and relay to server
     this.updateHandler = (update: Uint8Array, origin: unknown) => {
-      // Only send if the update originated locally (not from remote)
       if (origin !== "remote" && this._status === "connected") {
-        this.sendUpdate(update).catch((err) => {
-          console.warn("[SignalR Sync] Failed to send update:", err);
+        this.sendUpdate(update).catch(() => {
+          // Silently ignore send failures — the update is persisted locally
         });
       }
     };
@@ -117,18 +120,41 @@ export class SignalRSyncProvider {
   /** Connect to the SignalR hub and join the workspace group */
   async connect(): Promise<void> {
     if (this.destroyed) return;
+    // Don't retry if we've exceeded the limit
+    if (this.retryCount >= this.maxRetries) {
+      this.setStatus("disconnected");
+      return;
+    }
+
     this.setStatus("connecting");
-    console.log(`[SignalR Sync] Connecting to hub for block ${this.blockId}...`);
 
     try {
       await this.connection.start();
-      console.log(`[SignalR Sync] Connected successfully for block ${this.blockId}`);
+      this.retryCount = 0; // Reset on successful connection
       this.setStatus("connected");
       await this.joinAndRequestState();
-    } catch (err) {
-      console.error("[SignalR Sync] Connection failed:", err);
-      this.setStatus("error");
+    } catch {
+      // Silently handle connection failure — backend likely not running
+      this.setStatus("disconnected");
+      this.scheduleRetry();
     }
+  }
+
+  /** Schedule a retry with exponential backoff */
+  private scheduleRetry(): void {
+    if (this.destroyed || this.retryCount >= this.maxRetries) return;
+
+    const delay = RETRY_DELAYS[Math.min(this.retryCount, RETRY_DELAYS.length - 1)];
+    this.retryCount++;
+
+    if (this.retryCount === 1) {
+      console.info(`[Sync] Remote server unreachable — will retry ${this.maxRetries} times with backoff`);
+    }
+
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.connect();
+    }, delay);
   }
 
   /** Join workspace group and request persisted state for this block */
@@ -136,8 +162,8 @@ export class SignalRSyncProvider {
     try {
       await this.connection.invoke("JoinWorkspace", this.workspaceId);
       await this.connection.invoke("RequestState", this.blockId);
-    } catch (err) {
-      console.warn("[SignalR Sync] Join/RequestState failed:", err);
+    } catch {
+      // Silently handle — server may not support these methods yet
     }
   }
 
@@ -166,6 +192,10 @@ export class SignalRSyncProvider {
   /** Permanently destroy this provider */
   async destroy(): Promise<void> {
     this.destroyed = true;
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
     if (this.updateHandler) {
       this.doc.off("update", this.updateHandler);
       this.updateHandler = null;
