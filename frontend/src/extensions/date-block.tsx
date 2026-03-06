@@ -7,6 +7,7 @@ import { ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { Calendar, Bell } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { scheduleReminder, cancelReminder, requestNotificationPermission } from "@/lib/notifications";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -86,9 +87,29 @@ function DateBlockView(props: any) {
     [updateAttributes],
   );
 
-  const toggleReminder = useCallback(() => {
-    updateAttributes({ reminder: !node.attrs.reminder });
+  const toggleReminder = useCallback(async () => {
+    const willEnable = !node.attrs.reminder;
+    if (willEnable) {
+      await requestNotificationPermission();
+    }
+    updateAttributes({ reminder: willEnable });
   }, [node.attrs.reminder, updateAttributes]);
+
+  // Schedule / cancel reminder when attrs change
+  const nodeId = props.node.attrs?.id ?? props.getPos?.()?.toString() ?? "date";
+  useEffect(() => {
+    if (node.attrs.reminder && node.attrs.date) {
+      scheduleReminder(
+        `date-${nodeId}`,
+        node.attrs.date,
+        node.attrs.reminderTime || "09:00",
+        `Date reminder: ${formatDate(node.attrs.date)}`,
+      );
+    } else {
+      cancelReminder(`date-${nodeId}`);
+    }
+    return () => cancelReminder(`date-${nodeId}`);
+  }, [node.attrs.reminder, node.attrs.date, node.attrs.reminderTime, nodeId]);
 
   if (editing) {
     return (
