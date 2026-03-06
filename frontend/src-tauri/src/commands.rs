@@ -36,13 +36,11 @@ type CmdResult<T> = Result<T, CommandError>;
 
 #[tauri::command]
 pub async fn get_workspaces(db: State<'_, DbState>) -> CmdResult<Vec<WorkspaceRow>> {
-    println!("[motion] get_workspaces");
     Ok(db::get_workspaces(&db.0).await?)
 }
 
 #[tauri::command]
 pub async fn create_workspace(db: State<'_, DbState>, name: String) -> CmdResult<WorkspaceRow> {
-    println!("[motion] create_workspace: {name}");
     Ok(db::create_workspace(&db.0, &name).await?)
 }
 
@@ -54,7 +52,6 @@ pub async fn get_blocks(
     workspace_id: String,
     parent_id: Option<String>,
 ) -> CmdResult<Vec<BlockRow>> {
-    println!("[motion] get_blocks ws={workspace_id} parent={parent_id:?}");
     Ok(db::get_children(&db.0, &workspace_id, parent_id.as_deref()).await?)
 }
 
@@ -74,7 +71,6 @@ pub async fn create_block(
     position: i32,
     workspace_id: String,
 ) -> CmdResult<BlockRow> {
-    println!("[motion] create_block type={block_type} parent={parent_id:?}");
     Ok(db::create_block(
         &db.0,
         parent_id.as_deref(),

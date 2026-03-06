@@ -70,7 +70,10 @@ pub async fn open_db(path: &PathBuf) -> Result<DatabaseConnection, sea_orm::DbEr
          PRAGMA synchronous = NORMAL;\
          PRAGMA foreign_keys = ON;\
          PRAGMA busy_timeout = 5000;\
-         PRAGMA cache_size = -20000;"
+         PRAGMA cache_size = -20000;\
+         PRAGMA mmap_size = 268435456;\
+         PRAGMA temp_store = MEMORY;\
+         PRAGMA page_size = 4096;"
             .to_owned(),
     ))
     .await?;
@@ -129,6 +132,20 @@ async fn run_migrations(conn: &DatabaseConnection) -> Result<(), sea_orm::DbErr>
             synced     INTEGER NOT NULL DEFAULT 0\
         )",
         "CREATE INDEX IF NOT EXISTS idx_sync_queue_synced ON sync_queue(synced)",
+        // FTS triggers — automatically maintain search index on block changes
+        "CREATE TRIGGER IF NOT EXISTS blocks_fts_insert AFTER INSERT ON blocks \
+         WHEN NEW.is_deleted = 0 BEGIN \
+           INSERT OR REPLACE INTO blocks_fts(id, type, content) VALUES (NEW.id, NEW.type, NEW.properties); \
+         END",
+        "CREATE TRIGGER IF NOT EXISTS blocks_fts_update AFTER UPDATE ON blocks \
+         WHEN NEW.is_deleted = 0 BEGIN \
+           DELETE FROM blocks_fts WHERE id = OLD.id; \
+           INSERT INTO blocks_fts(id, type, content) VALUES (NEW.id, NEW.type, NEW.properties); \
+         END",
+        "CREATE TRIGGER IF NOT EXISTS blocks_fts_delete AFTER UPDATE ON blocks \
+         WHEN NEW.is_deleted = 1 BEGIN \
+           DELETE FROM blocks_fts WHERE id = OLD.id; \
+         END",
     ];
 
     for sql in &stmts {
@@ -263,7 +280,7 @@ pub async fn create_block(
     .insert(conn)
     .await?;
 
-    update_fts(conn, &id, block_type, properties).await?;
+    // FTS is updated automatically via trigger
 
     sync_queue::ActiveModel {
         id: sea_orm::ActiveValue::NotSet,
@@ -313,9 +330,7 @@ pub async fn update_block(
     }
     active.update(conn).await?;
 
-    if let Some(p) = properties {
-        update_fts(conn, id, block_type.unwrap_or("paragraph"), p).await?;
-    }
+    // FTS is updated automatically via trigger
 
     sync_queue::ActiveModel {
         id: sea_orm::ActiveValue::NotSet,
@@ -345,12 +360,7 @@ pub async fn delete_block(
     active.updated_at = Set(now.clone());
     active.update(conn).await?;
 
-    conn.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Sqlite,
-        "DELETE FROM blocks_fts WHERE id = $1",
-        [id.into()],
-    ))
-    .await?;
+    // FTS is cleaned up automatically via trigger (is_deleted = 1)
 
     sync_queue::ActiveModel {
         id: sea_orm::ActiveValue::NotSet,
@@ -505,58 +515,4 @@ pub async fn get_yjs_state(
 ) -> Result<Option<Vec<u8>>, sea_orm::DbErr> {
     let row = block::Entity::find_by_id(block_id).one(conn).await?;
     Ok(row.and_then(|r| r.yjs_state))
-}
-
-// ── FTS helper ────────────────────────────────────────────────────
-
-async fn update_fts(
-    conn: &DatabaseConnection,
-    id: &str,
-    block_type: &str,
-    properties: &str,
-) -> Result<(), sea_orm::DbErr> {
-    let text = extract_text(properties);
-
-    conn.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Sqlite,
-        "DELETE FROM blocks_fts WHERE id = $1",
-        [id.into()],
-    ))
-    .await?;
-
-    conn.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Sqlite,
-        "INSERT INTO blocks_fts (id, type, content) VALUES ($1, $2, $3)",
-        [id.into(), block_type.into(), text.into()],
-    ))
-    .await?;
-
-    Ok(())
-}
-
-fn extract_text(properties: &str) -> String {
-    if let Ok(val) = serde_json::from_str::<serde_json::Value>(properties) {
-        let mut texts = Vec::new();
-        collect_strings(&val, &mut texts);
-        texts.join(" ")
-    } else {
-        String::new()
-    }
-}
-
-fn collect_strings(val: &serde_json::Value, out: &mut Vec<String>) {
-    match val {
-        serde_json::Value::String(s) => out.push(s.clone()),
-        serde_json::Value::Object(map) => {
-            for v in map.values() {
-                collect_strings(v, out);
-            }
-        }
-        serde_json::Value::Array(arr) => {
-            for v in arr {
-                collect_strings(v, out);
-            }
-        }
-        _ => {}
-    }
 }
