@@ -108,25 +108,43 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
       }
     }, [selectedIndex, items]);
 
-    // Position the menu relative to the cursor
+    // Position the menu relative to the cursor (recalculates on scroll too)
     useLayoutEffect(() => {
       if (!clientRect) return;
-      const rect = typeof clientRect === "function" ? clientRect() : clientRect;
-      if (!rect) return;
 
-      const top = rect.bottom + 8;
-      const left = rect.left;
+      const updatePosition = () => {
+        const rect = typeof clientRect === "function" ? clientRect() : clientRect;
+        if (!rect) return;
 
-      // Clamp to viewport
-      const menuWidth = 560; // wider to accommodate preview panel
-      const menuHeight = 380;
-      const clampedLeft = Math.min(left, window.innerWidth - menuWidth - 16);
-      const clampedTop =
-        top + menuHeight > window.innerHeight
-          ? rect.top - menuHeight - 8
-          : top;
+        const top = rect.bottom + 8;
+        const left = rect.left;
 
-      setPosition({ top: clampedTop, left: Math.max(8, clampedLeft) });
+        // Clamp to viewport
+        const menuWidth = 560; // wider to accommodate preview panel
+        const menuHeight = 380;
+        const clampedLeft = Math.min(left, window.innerWidth - menuWidth - 16);
+        const clampedTop =
+          top + menuHeight > window.innerHeight
+            ? rect.top - menuHeight - 8
+            : top;
+
+        setPosition({ top: clampedTop, left: Math.max(8, clampedLeft) });
+      };
+
+      updatePosition();
+
+      // Re-position on scroll so the menu stays anchored to the text block
+      const scrollContainer = document.querySelector(".ProseMirror")?.closest("[class*='overflow']") ?? window;
+      const handleScroll = () => {
+        requestAnimationFrame(updatePosition);
+      };
+      scrollContainer.addEventListener("scroll", handleScroll, { passive: true });
+      window.addEventListener("resize", handleScroll, { passive: true });
+
+      return () => {
+        scrollContainer.removeEventListener("scroll", handleScroll);
+        window.removeEventListener("resize", handleScroll);
+      };
     }, [clientRect, items]);
 
     // Scroll selected item into view
