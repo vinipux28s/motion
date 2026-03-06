@@ -380,6 +380,10 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
       codeBlock: false, // replaced by CodeBlockLowlight
+      // StarterKit v3 bundles link + underline — disable them so our
+      // standalone imports (with custom config) are used instead.
+      link: false,
+      underline: false,
     }),
     Placeholder.configure({
       placeholder: ({ node }) => {
