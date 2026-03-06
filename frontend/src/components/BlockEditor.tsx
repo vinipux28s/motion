@@ -274,6 +274,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const { blocks, updateBlock, deleteBlock, createBlock, openPage, getBreadcrumbs } = useBlockStore();
   const workspaceId = blocks.get(pageId)?.workspace_id ?? "";
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pageIdRef = useRef(pageId);
+  pageIdRef.current = pageId;
   const pageHistory = usePageHistory();
   const [showToc, setShowToc] = useState(false);
   const [showComments, setShowComments] = useState(false);
@@ -564,14 +566,15 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       },
       onUpdate: ({ editor }) => {
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        const currentPageId = pageIdRef.current;
         saveTimerRef.current = setTimeout(() => {
           const html = editor.getHTML();
           const currentProps = safeParseProps(
-            useBlockStore.getState().blocks.get(pageId)?.properties ?? "{}"
+            useBlockStore.getState().blocks.get(currentPageId)?.properties ?? "{}"
           );
           useBlockStore
             .getState()
-            .updateBlock(pageId, {
+            .updateBlock(currentPageId, {
               properties: { ...currentProps, content: html },
             })
             .catch((err: unknown) =>
@@ -583,8 +586,21 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         setIsInTable(editor.isActive("table"));
       },
     },
-    [pageId]
+    [] // Editor created once — content swapped on page change
   );
+
+  // Swap editor content when page changes (without recreating the editor)
+  useEffect(() => {
+    if (!editor || !page) return;
+    const content = (safeParseProps(page.properties).content as string) || "<p></p>";
+    // Flush any pending save for the PREVIOUS page before swapping
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    // setContent with emitUpdate=false to avoid triggering onUpdate
+    editor.commands.setContent(content, { emitUpdate: false });
+  }, [pageId, editor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     return () => {

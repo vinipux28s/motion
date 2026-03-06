@@ -171,11 +171,11 @@ function AppLayout() {
           <TabBar />
 
           {activePageId ? (
-            <div key={activePageId} className="flex-1 flex flex-col overflow-hidden">
+            <div className="flex-1 flex flex-col overflow-hidden">
               <BlockEditor pageId={activePageId} />
             </div>
           ) : (
-            <div key="empty" className="flex-1 flex flex-col overflow-hidden">
+            <div className="flex-1 flex flex-col overflow-hidden">
               <EmptyState />
             </div>
           )}

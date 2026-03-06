@@ -13,6 +13,8 @@ interface BlockState {
   childPages: Map<string, Block[]>;
   /** Set of page ids whose children have been loaded */
   expandedLoaded: Set<string>;
+  /** Set of page ids whose content has been fully loaded from DB */
+  contentLoaded: Set<string>;
   /** Search results */
   searchResults: Block[];
   isLoading: boolean;
@@ -69,6 +71,7 @@ export const useBlockStore = create<BlockState>((set, get) => ({
   pages: [],
   childPages: new Map(),
   expandedLoaded: new Set(),
+  contentLoaded: new Set(),
   searchResults: [],
   isLoading: false,
 
@@ -116,9 +119,17 @@ export const useBlockStore = create<BlockState>((set, get) => ({
   },
 
   openPage: async (workspaceId: string, pageId: string) => {
-    set({ activePageId: pageId, isLoading: true });
+    set({ activePageId: pageId });
     // Persist last visited page
     localStorage.setItem('motion-last-page', JSON.stringify({ workspaceId, pageId }));
+
+    // Skip DB fetch if content was already loaded (instant tab switch)
+    if (get().contentLoaded.has(pageId)) {
+      set({ isLoading: false });
+      return;
+    }
+
+    set({ isLoading: true });
     try {
       const children = await bridge.getBlocks(workspaceId, pageId);
       const blocks = new Map(get().blocks);
@@ -131,7 +142,11 @@ export const useBlockStore = create<BlockState>((set, get) => ({
       const expandedLoaded = new Set(get().expandedLoaded);
       expandedLoaded.add(pageId);
 
-      set({ blocks, childPages, expandedLoaded, isLoading: false });
+      // Mark page content as loaded so future switches are instant
+      const contentLoaded = new Set(get().contentLoaded);
+      contentLoaded.add(pageId);
+
+      set({ blocks, childPages, expandedLoaded, contentLoaded, isLoading: false });
     } catch (err) {
       console.error('Failed to open page:', err);
       set({ isLoading: false });
