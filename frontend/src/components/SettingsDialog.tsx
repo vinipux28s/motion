@@ -84,27 +84,58 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 }
 
 function GeneralTab() {
+  const { saveMode, setSaveMode, saveInterval, setSaveInterval, saveIntervalUnit, setSaveIntervalUnit } = useUIStore();
+
   return (
     <div className="space-y-6">
       <div>
         <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
-          Auto-save
+          Save behaviour
         </h3>
         <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
-          Documents are automatically saved as you type.
+          Choose how and when documents are persisted.
         </p>
-        <div className="flex items-center gap-2">
-          <div className="h-5 w-9 rounded-full bg-[var(--color-accent)] relative cursor-pointer">
-            <motion.div
-              className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm"
-              animate={{ left: 18 }}
-              transition={{ type: "spring", stiffness: 500, damping: 30 }}
+
+        {/* ── Mode selector ────────────────────── */}
+        <select
+          value={saveMode}
+          onChange={(e) => setSaveMode(e.target.value as "auto" | "interval" | "manual")}
+          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
+                     px-3 py-1.5 text-sm text-[var(--color-text)]
+                     outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50 w-full"
+        >
+          <option value="auto">Auto-save (as you type)</option>
+          <option value="interval">Save every…</option>
+          <option value="manual">Manual save only</option>
+        </select>
+
+        {/* ── Cascading interval inputs ─────────── */}
+        {saveMode === "interval" && (
+          <div className="flex items-center gap-2 mt-3">
+            <span className="text-sm text-[var(--color-text-secondary)]">Every</span>
+            <input
+              type="number"
+              min={1}
+              max={999}
+              value={saveInterval}
+              onChange={(e) => setSaveInterval(Math.max(1, Number(e.target.value)))}
+              className="w-16 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
+                         px-2 py-1.5 text-sm text-[var(--color-text)] text-center
+                         outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50"
             />
+            <select
+              value={saveIntervalUnit}
+              onChange={(e) => setSaveIntervalUnit(e.target.value as "minutes" | "hours" | "days")}
+              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
+                         px-3 py-1.5 text-sm text-[var(--color-text)]
+                         outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50"
+            >
+              <option value="minutes">minute(s)</option>
+              <option value="hours">hour(s)</option>
+              <option value="days">day(s)</option>
+            </select>
           </div>
-          <span className="text-sm text-[var(--color-text-secondary)]">
-            Enabled
-          </span>
-        </div>
+        )}
       </div>
     </div>
   );
