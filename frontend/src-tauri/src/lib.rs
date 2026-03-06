@@ -12,6 +12,8 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let app_data: PathBuf = app
                 .path()
@@ -26,6 +28,17 @@ pub fn run() {
                 .expect("Failed to open SQLite database");
 
             app.manage(DbState(Arc::new(conn)));
+
+            // Handle deep links — when the OS opens motion://... we emit to the frontend
+            let handle = app.handle().clone();
+            app.listen("deep-link://new-url", move |event| {
+                if let Some(urls) = event.payload().strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+                    let _ = handle.emit("deep-link-navigate", urls);
+                } else {
+                    let _ = handle.emit("deep-link-navigate", event.payload());
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

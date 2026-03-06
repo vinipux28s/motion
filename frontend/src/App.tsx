@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Sidebar } from './components/Sidebar';
@@ -71,6 +72,22 @@ function AppLayout() {
       updateTabMeta(activePageId, props.text || "Untitled", props.emoji || null);
     } catch { /* */ }
   }, [activePageId, blocks]);
+
+  // Listen for deep-link navigation events (motion://page/<id>)
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen<string>('deep-link-navigate', (event) => {
+      try {
+        const raw = event.payload;
+        const match = raw.match(/motion:\/\/page\/([a-zA-Z0-9-]+)/);
+        if (match?.[1]) {
+          const pageId = match[1];
+          useBlockStore.getState().setActivePageId(pageId);
+        }
+      } catch { /* ignore malformed deep links */ }
+    }).then((fn) => { unlisten = fn; });
+    return () => { unlisten?.(); };
+  }, []);
 
   const showFloatingSidebar = sidebarCollapsed && sidebarHovered;
 
