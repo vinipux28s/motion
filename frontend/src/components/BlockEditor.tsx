@@ -35,6 +35,7 @@ import { ButtonBlock } from "@/extensions/button-block";
 import { SyncedBlock } from "@/extensions/synced-block";
 import { EmojiNode } from "@/extensions/emoji-node";
 import { DateBlock } from "@/extensions/date-block";
+import { FormBlock } from "@/extensions/form-block";
 import { motion } from "framer-motion";
 import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock, MessageSquare } from "lucide-react";
 import {
@@ -453,6 +454,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     SyncedBlock,
     EmojiNode,
     DateBlock,
+    FormBlock,
     SlashCommands.configure({
       suggestion: {
         items: ({ query }: { query: string }) =>

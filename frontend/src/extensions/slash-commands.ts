@@ -331,12 +331,37 @@ export function getSlashCommandItems(): SlashCommandItem[] {
     },
     {
       title: "Button",
-      description: "Clickable button with a link",
+      description: "Clickable button with advanced actions",
       icon: "square",
       group: "Components",
       preview: `<div style="display:inline-flex;align-items:center;gap:4px;padding:6px 14px;border-radius:6px;background:var(--color-accent);color:white;font-size:13px;font-weight:500">Button</div>`,
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).setButtonBlock().run();
+      },
+    },
+    {
+      title: "Form",
+      description: "Insert a data collection form",
+      icon: "fileText",
+      group: "Components",
+      preview: `<div style="padding:8px;border-radius:6px;border:1px solid var(--color-border);background:var(--color-surface)">Form</div>`,
+      command: ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).setFormBlock().run();
+      },
+    },
+    {
+      title: "Synced Block",
+      description: "Syncs content from another block",
+      icon: "refreshCw",
+      group: "Components",
+      preview: `<div style="padding:8px;border-radius:6px;border:1px dashed var(--color-border);background:var(--color-surface)">Synced Block</div>`,
+      command: ({ editor, range }) => {
+        const id = window.prompt("Enter source block ID to sync:");
+        if (id) {
+          editor.chain().focus().deleteRange(range).setSyncedBlock({ sourceBlockId: id }).run();
+        } else {
+          editor.chain().focus().deleteRange(range).run();
+        }
       },
     },
     {
