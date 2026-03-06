@@ -1,5 +1,6 @@
-import { useEffect, useState, useCallback, useSyncExternalStore } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useState, useCallback, useSyncExternalStore, useMemo, useRef } from "react";
+import { AnimatePresence } from "framer-motion";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Wifi, WifiOff, Loader2, Plus,
   Search,
   FileText,
@@ -89,6 +90,33 @@ function getPageEmoji(page: Block): string | null {
   }
 }
 
+// ── Tree flattening for virtualization ─────────────────────────
+
+interface FlatTreeItem {
+  page: Block;
+  depth: number;
+}
+
+function flattenPageTree(
+  pages: Block[],
+  expandedIds: Record<string, boolean>,
+  childPages: Map<string, Block[]>,
+  expandedLoaded: Set<string>,
+  depth: number = 0,
+): FlatTreeItem[] {
+  const result: FlatTreeItem[] = [];
+  for (const page of pages) {
+    result.push({ page, depth });
+    if (expandedIds[page.id]) {
+      const children = childPages.get(page.id) ?? [];
+      if (expandedLoaded.has(page.id) && children.length > 0) {
+        result.push(...flattenPageTree(children, expandedIds, childPages, expandedLoaded, depth + 1));
+      }
+    }
+  }
+  return result;
+}
+
 // ── PageTreeItem (recursive) ──────────────────────────────────
 
 interface PageTreeItemProps {
@@ -120,11 +148,10 @@ function PageTreeItem({
   onDuplicate,
   onCreateSubPage,
 }: PageTreeItemProps) {
-  const { childPages, expandedLoaded, loadChildPages } = useBlockStore();
+  const { expandedLoaded, loadChildPages } = useBlockStore();
   const { favorites, toggleFavorite } = useFavoritesStore();
   const isFav = favorites.has(page.id);
   const isExpanded = expandedIds[page.id] ?? false;
-  const children = childPages.get(page.id) ?? [];
   const hasLoadedChildren = expandedLoaded.has(page.id);
 
   // Load children when first expanded
@@ -138,23 +165,17 @@ function PageTreeItem({
   const emoji = getPageEmoji(page);
 
   return (
-    <>
-      <ContextMenu>
-        <ContextMenuTrigger asChild>
-          <motion.div
-            layout
-            initial={{ opacity: 0, x: -8 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -8 }}
-            transition={{ duration: 0.15 }}
-            className={cn(
-              "group/page flex w-full items-center rounded-lg py-1",
-              "text-left text-sm transition-colors duration-75 cursor-pointer",
-              isActive
-                ? "bg-[var(--color-sidebar-active)] text-[var(--color-text)]"
-                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-hover)]",
-            )}
-            style={{ paddingLeft: `${8 + depth * 16}px`, paddingRight: "8px" }}
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          className={cn(
+            "group/page flex w-full items-center rounded-lg py-1",
+            "text-left text-sm transition-colors duration-75 cursor-pointer",
+            isActive
+              ? "bg-[var(--color-sidebar-active)] text-[var(--color-text)]"
+              : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-hover)]",
+          )}
+          style={{ paddingLeft: `${8 + depth * 16}px`, paddingRight: "8px" }}
             onClick={() => onOpen(page.id)}
             onMouseEnter={() => setHoveredPageId(page.id)}
             onMouseLeave={() => setHoveredPageId(null)}
@@ -252,7 +273,7 @@ function PageTreeItem({
                 </DropdownMenuContent>
               </DropdownMenu>
             </span>
-          </motion.div>
+          </div>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-48">
           <ContextMenuItem onClick={() => onOpen(page.id)}>
@@ -303,40 +324,6 @@ function PageTreeItem({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-
-      {/* Render children recursively */}
-      <AnimatePresence initial={false}>
-        {isExpanded &&
-          children.map((child) => (
-            <PageTreeItem
-              key={child.id}
-              page={child}
-              depth={depth + 1}
-              activePageId={activePageId}
-              activeWorkspaceId={activeWorkspaceId}
-              hoveredPageId={hoveredPageId}
-              setHoveredPageId={setHoveredPageId}
-              expandedIds={expandedIds}
-              toggleExpanded={toggleExpanded}
-              onOpen={onOpen}
-              onDelete={onDelete}
-              onDuplicate={onDuplicate}
-              onCreateSubPage={onCreateSubPage}
-            />
-          ))}
-        {isExpanded && hasLoadedChildren && children.length === 0 && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="text-[11px] text-[var(--color-text-muted)] py-1 italic"
-            style={{ paddingLeft: `${24 + depth * 16}px` }}
-          >
-            No pages inside
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
   );
 }
 
@@ -478,6 +465,8 @@ export function Sidebar() {
     createBlock,
     deleteBlock,
     blocks,
+    childPages,
+    expandedLoaded,
     searchResults,
     search,
     clearSearch,
@@ -640,6 +629,20 @@ export function Sidebar() {
     .map((id) => blocks.get(id))
     .filter((b): b is Block => !!b && b.type === "page")
     .slice(0, 5);
+
+  // Flatten the page tree for virtualized rendering
+  const flatItems = useMemo(
+    () => flattenPageTree(displayItems, expandedIds, childPages, expandedLoaded),
+    [displayItems, expandedIds, childPages, expandedLoaded],
+  );
+
+  const pageTreeRef = useRef<HTMLDivElement>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: flatItems.length,
+    getScrollElement: () => pageTreeRef.current,
+    estimateSize: () => 32,
+    overscan: 8,
+  });
 
   return (
     <TooltipProvider delayDuration={400}>
@@ -838,29 +841,45 @@ export function Sidebar() {
             </Tooltip>
           </div>
 
-          {/* ── Page tree ─────────────────────────────────── */}
-          <nav className="flex-1 overflow-y-auto px-2 pb-4">
-            <AnimatePresence initial={false}>
-              {displayItems.map((page) => (
-                <PageTreeItem
-                  key={page.id}
-                  page={page}
-                  depth={0}
-                  activePageId={activePageId}
-                  activeWorkspaceId={activeWorkspaceId}
-                  hoveredPageId={hoveredPageId}
-                  setHoveredPageId={setHoveredPageId}
-                  expandedIds={expandedIds}
-                  toggleExpanded={toggleExpanded}
-                  onOpen={handleOpen}
-                  onDelete={handleDeletePage}
-                  onDuplicate={handleDuplicatePage}
-                  onCreateSubPage={(parentId) => handleCreatePage(parentId)}
-                />
-              ))}
-            </AnimatePresence>
-
-            {displayItems.length === 0 && (
+          {/* ── Page tree (virtualized) ────────────────────── */}
+          <nav ref={pageTreeRef} className="flex-1 overflow-y-auto px-2 pb-4">
+            {flatItems.length > 0 ? (
+              <div
+                style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}
+              >
+                {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                  const { page, depth } = flatItems[virtualRow.index];
+                  return (
+                    <div
+                      key={page.id}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: virtualRow.size,
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }}
+                    >
+                      <PageTreeItem
+                        page={page}
+                        depth={depth}
+                        activePageId={activePageId}
+                        activeWorkspaceId={activeWorkspaceId}
+                        hoveredPageId={hoveredPageId}
+                        setHoveredPageId={setHoveredPageId}
+                        expandedIds={expandedIds}
+                        toggleExpanded={toggleExpanded}
+                        onOpen={handleOpen}
+                        onDelete={handleDeletePage}
+                        onDuplicate={handleDuplicatePage}
+                        onCreateSubPage={(parentId) => handleCreatePage(parentId)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
               <div className="px-2 py-6 text-center text-xs text-[var(--color-text-muted)]">
                 {searchQuery ? "No results found" : "No pages yet"}
               </div>
