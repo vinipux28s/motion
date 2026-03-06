@@ -11,6 +11,8 @@ declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     columns: {
       setColumns: (count?: number) => ReturnType;
+      addColumn: () => ReturnType;
+      removeColumn: () => ReturnType;
     };
   }
 }
@@ -59,6 +61,51 @@ export const Columns = Node.create({
             attrs: { count },
             content: columnContent,
           });
+        },
+      addColumn:
+        () =>
+        ({ state, dispatch }) => {
+          const { selection } = state;
+          const { $from } = selection;
+          for (let i = $from.depth; i > 0; i--) {
+            if ($from.node(i).type.name === "columns") {
+              const pos = $from.before(i);
+              const node = state.doc.nodeAt(pos);
+              if (node && dispatch) {
+                const tr = state.tr;
+                tr.setNodeMarkup(pos, undefined, { count: node.attrs.count + 1 });
+                const newCol = state.schema.nodes.column.create(null, state.schema.nodes.paragraph.create());
+                tr.insert(pos + node.nodeSize - 1, newCol);
+                dispatch(tr);
+              }
+              return true;
+            }
+          }
+          return false;
+        },
+      removeColumn:
+        () =>
+        ({ state, dispatch }) => {
+          const { selection } = state;
+          const { $from } = selection;
+          for (let i = $from.depth; i > 0; i--) {
+            if ($from.node(i).type.name === "columns") {
+              const pos = $from.before(i);
+              const node = state.doc.nodeAt(pos);
+              if (node && node.attrs.count > 1 && dispatch) {
+                const tr = state.tr;
+                tr.setNodeMarkup(pos, undefined, { count: node.attrs.count - 1 });
+                // Remove the last child
+                const lastChildNode = node.lastChild;
+                if (lastChildNode) {
+                    tr.delete(pos + node.nodeSize - lastChildNode.nodeSize - 1, pos + node.nodeSize - 1);
+                }
+                dispatch(tr);
+              }
+              return true;
+            }
+          }
+          return false;
         },
     };
   },
