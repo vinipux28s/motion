@@ -85,7 +85,7 @@ public class SyncHub : Hub
             await Clients.Caller.SendAsync("ReceiveState", new SyncUpdate(
                 blockId,
                 block.YjsState,
-                Guid.Empty));
+                string.Empty));
         }
     }
 
