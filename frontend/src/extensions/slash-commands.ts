@@ -7,6 +7,7 @@ import { Suggestion } from "@tiptap/suggestion";
 import type { Editor, Range } from "@tiptap/react";
 import type { SuggestionOptions } from "@tiptap/suggestion";
 import { motionPrompt } from "@/components/ui/modal";
+import { isS3Configured, pickAndUpload } from "@/lib/s3-upload";
 
 export interface SlashCommandItem {
   title: string;
@@ -165,30 +166,47 @@ export function getSlashCommandItems(): SlashCommandItem[] {
     },
     {
       title: "Image",
-      description: "Embed an image from URL",
+      description: "Upload or embed an image",
       icon: "image",
       group: "Media",
       preview: `<div style="display:flex;align-items:center;justify-content:center;height:60px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">🖼️ Image preview</span></div>`,
       command: async ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).run();
+        if (isS3Configured()) {
+          try {
+            const url = await pickAndUpload("image/*", { prefix: "images" });
+            editor.chain().focus().setImage({ src: url }).run();
+            return;
+          } catch { /* user cancelled or error — fall through to URL */ }
+        }
         const url = await motionPrompt("Enter the image URL", { placeholder: "https://..." });
         if (url) {
-          editor.chain().focus().deleteRange(range).setImage({ src: url }).run();
+          editor.chain().focus().setImage({ src: url }).run();
         }
       },
     },
     {
       title: "Video",
-      description: "Embed a video from URL",
+      description: "Upload or embed a video (max 10 MB)",
       icon: "video",
       group: "Media",
       preview: `<div style="display:flex;align-items:center;justify-content:center;height:60px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">▶️ Video embed</span></div>`,
       command: async ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).run();
+        if (isS3Configured()) {
+          try {
+            const url = await pickAndUpload("video/*", { prefix: "videos", maxSizeBytes: 10 * 1024 * 1024 });
+            editor.chain().focus().insertContent(
+              `<div data-type="video"><video src="${url}" controls style="width:100%;border-radius:8px"></video></div>`,
+            ).run();
+            return;
+          } catch { /* fall through */ }
+        }
         const url = await motionPrompt("Enter video URL (YouTube, Vimeo, etc.)", { placeholder: "https://..." });
         if (url) {
           editor
             .chain()
             .focus()
-            .deleteRange(range)
             .insertContent(
               `<div data-type="video"><iframe src="${url}" frameborder="0" allowfullscreen style="width:100%;aspect-ratio:16/9;border-radius:8px"></iframe></div>`,
             )
@@ -198,19 +216,22 @@ export function getSlashCommandItems(): SlashCommandItem[] {
     },
     {
       title: "Audio",
-      description: "Embed an audio file",
+      description: "Upload or embed an audio file",
       icon: "music",
       group: "Media",
       preview: `<div style="display:flex;align-items:center;justify-content:center;height:40px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">🎵 Audio player</span></div>`,
       command: async ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).run();
+        if (isS3Configured()) {
+          try {
+            const url = await pickAndUpload("audio/*", { prefix: "audio" });
+            editor.chain().focus().setAudio({ src: url, title: "Uploaded audio" }).run();
+            return;
+          } catch { /* fall through */ }
+        }
         const url = await motionPrompt("Enter audio file URL", { placeholder: "https://..." });
         if (url) {
-          editor
-            .chain()
-            .focus()
-            .deleteRange(range)
-            .setAudio({ src: url, title: url.split("/").pop() || "Audio" })
-            .run();
+          editor.chain().focus().setAudio({ src: url, title: url.split("/").pop() || "Audio" }).run();
         }
       },
     },
@@ -230,11 +251,20 @@ export function getSlashCommandItems(): SlashCommandItem[] {
     },
     {
       title: "File",
-      description: "Attach a file link",
+      description: "Upload or attach a file",
       icon: "file",
       group: "Media",
       preview: `<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border)"><span>📎</span><span style="font-size:12px">document.pdf</span></div>`,
       command: async ({ editor, range }) => {
+        editor.chain().focus().deleteRange(range).run();
+        if (isS3Configured()) {
+          try {
+            const url = await pickAndUpload("*/*", { prefix: "files" });
+            const name = url.split("/").pop() || "file";
+            editor.chain().focus().setFileBlock({ src: url, name }).run();
+            return;
+          } catch { /* fall through */ }
+        }
         const url = await motionPrompt("Enter file URL", { placeholder: "https://..." });
         if (url) {
           const name = url.split("/").pop() || "file";

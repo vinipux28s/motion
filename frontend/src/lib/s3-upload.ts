@@ -148,10 +148,11 @@ export async function uploadToS3(
 
 /**
  * Convenience: pick a file from the user's filesystem and upload it.
+ * Optionally enforce a max file size in bytes.
  */
 export function pickAndUpload(
   accept: string = "*/*",
-  options?: { prefix?: string; onProgress?: (pct: number) => void },
+  options?: { prefix?: string; maxSizeBytes?: number; onProgress?: (pct: number) => void },
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
@@ -160,6 +161,10 @@ export function pickAndUpload(
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return reject(new Error("No file selected"));
+      if (options?.maxSizeBytes && file.size > options.maxSizeBytes) {
+        const limitMB = (options.maxSizeBytes / (1024 * 1024)).toFixed(0);
+        return reject(new Error(`File too large. Maximum size is ${limitMB} MB.`));
+      }
       try {
         const url = await uploadToS3(file, options);
         resolve(url);
@@ -169,4 +174,22 @@ export function pickAndUpload(
     };
     input.click();
   });
+}
+
+/**
+ * Pick and upload a file, returning the resulting URL.
+ * Falls back gracefully if S3 is not configured.
+ */
+export async function pickAndUploadOrFallback(
+  accept: string,
+  options?: { prefix?: string; maxSizeBytes?: number },
+): Promise<string | null> {
+  if (!isS3Configured()) {
+    return null; // caller should fall back to URL prompt
+  }
+  try {
+    return await pickAndUpload(accept, options);
+  } catch {
+    return null;
+  }
 }

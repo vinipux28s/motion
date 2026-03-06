@@ -8,6 +8,7 @@ import { ImagePlus, Smile, X, Trash2, GripHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { motionPrompt } from "@/components/ui/modal";
+import { isS3Configured, pickAndUpload } from "@/lib/s3-upload";
 
 interface PageHeaderProps {
   emoji?: string;
@@ -58,6 +59,15 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
       onCoverChange(url);
       setShowCoverPicker(false);
     }
+  }, [onCoverChange]);
+
+  const handleCoverUpload = useCallback(async () => {
+    if (!isS3Configured()) return;
+    try {
+      const url = await pickAndUpload("image/*", { prefix: "covers" });
+      onCoverChange(url);
+      setShowCoverPicker(false);
+    } catch { /* cancelled */ }
   }, [onCoverChange]);
 
   // Cover reposition drag handlers
@@ -272,6 +282,17 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
               >
                 Use image URL
               </button>
+              {isS3Configured() && (
+                <button
+                  onClick={handleCoverUpload}
+                  className="w-full text-xs text-[var(--color-text-secondary)]
+                             hover:text-[var(--color-text)] py-1.5 rounded-md mt-1.5
+                             border border-[var(--color-border)] hover:bg-[var(--color-surface)]
+                             transition-colors cursor-pointer"
+                >
+                  Upload image
+                </button>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
