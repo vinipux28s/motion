@@ -24,8 +24,7 @@ import {
   type ShortcutId,
   type KeyBinding,
 } from "@/stores/shortcut-store";
-import { useAiStore } from "@/stores/ai-store";
-import { GROQ_MODELS, isApiKeyFromEnv } from "@/lib/ai-service";
+
 
 interface SettingsDialogProps {
   open: boolean;
@@ -85,9 +84,6 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 }
 
 function GeneralTab() {
-  const { model, setModel } = useAiStore();
-  const envKey = isApiKeyFromEnv();
-
   return (
     <div className="space-y-6">
       <div>
@@ -110,56 +106,6 @@ function GeneralTab() {
           </span>
         </div>
       </div>
-
-      <div className="h-px bg-[var(--color-border)]" />
-
-      <div>
-        <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
-          AI — Groq
-        </h3>
-        <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
-          AI features use Groq for fast inference. Configure via environment variable.
-        </p>
-
-        {envKey ? (
-          <div className="flex items-center gap-2 rounded-lg bg-green-500/10 border border-green-500/20 px-3 py-2 mb-3">
-            <span className="text-green-500 text-xs">●</span>
-            <span className="text-xs text-green-600 dark:text-green-400">
-              API key loaded from environment variable (VITE_GROQ_API_KEY)
-            </span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-3 py-2 mb-3">
-            <span className="text-amber-500 text-xs">●</span>
-            <span className="text-xs text-amber-600 dark:text-amber-400">
-              Set <code className="px-1 py-0.5 bg-[var(--color-surface)] rounded text-[10px]">VITE_GROQ_API_KEY</code> in your <code className="px-1 py-0.5 bg-[var(--color-surface)] rounded text-[10px]">.env</code> file to enable AI features
-            </span>
-          </div>
-        )}
-
-        <div>
-          <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
-            Model
-          </h3>
-          <select
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
-                       px-3 py-1.5 text-sm text-[var(--color-text)]
-                       outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50"
-          >
-            {GROQ_MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="h-px bg-[var(--color-border)]" />
-
-      <RemoteSyncSection />
     </div>
   );
 }
@@ -217,53 +163,6 @@ function AppearanceTab() {
           <option value="18">18px</option>
         </select>
       </div>
-    </div>
-  );
-}
-
-function RemoteSyncSection() {
-  const { remoteSyncEnabled, remoteSyncUrl, setRemoteSyncEnabled } = useUIStore();
-
-  return (
-    <div className="space-y-4">
-      <div>
-        <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
-          Remote Sync
-        </h3>
-        <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
-          Sync pages via the .NET backend's SignalR hub for real-time collaboration.
-          Requires a running Motion API server.
-        </p>
-        <div className="flex items-center gap-2 mb-3">
-          <button
-            onClick={() => setRemoteSyncEnabled(!remoteSyncEnabled)}
-            className={cn(
-              "h-5 w-9 rounded-full relative cursor-pointer transition-colors",
-              remoteSyncEnabled
-                ? "bg-[var(--color-accent)]"
-                : "bg-[var(--color-surface)] border border-[var(--color-border)]"
-            )}
-          >
-            <motion.div
-              className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm"
-              animate={{ left: remoteSyncEnabled ? 18 : 2 }}
-              transition={{ type: "spring", stiffness: 500, damping: 30 }}
-            />
-          </button>
-          <span className="text-sm text-[var(--color-text-secondary)]">
-            {remoteSyncEnabled ? "Enabled" : "Disabled"}
-          </span>
-        </div>
-      </div>
-
-      {remoteSyncEnabled && (
-        <div className="rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] px-3 py-2">
-          <span className="text-xs text-[var(--color-text-muted)] font-mono">{remoteSyncUrl}</span>
-          <p className="text-[10px] text-[var(--color-text-muted)] mt-1">
-            Set <code className="px-1 py-0.5 bg-[var(--color-bg-secondary)] rounded text-[10px]">VITE_SYNC_HUB_URL</code> to change the server URL.
-          </p>
-        </div>
-      )}
     </div>
   );
 }
