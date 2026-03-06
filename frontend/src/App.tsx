@@ -19,6 +19,7 @@ import {
   TooltipProvider,
 } from './components/ui/tooltip';
 import { Toaster } from './components/ui/toaster';
+import { MotionModalProvider } from './components/ui/modal';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -197,6 +198,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <AppLayout />
       <Toaster />
+      <MotionModalProvider />
     </QueryClientProvider>
   );
 }

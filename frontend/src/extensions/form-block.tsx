@@ -4,6 +4,7 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 import { ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import { useState } from "react";
+import { motionAlert } from "@/components/ui/modal";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -31,9 +32,9 @@ function FormBlockView(props: any) {
     updateAttributes({ fields: newFields });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    alert("Form submitted!");
+    await motionAlert("Form submitted successfully!");
   };
 
   return (

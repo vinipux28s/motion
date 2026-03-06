@@ -2,6 +2,7 @@ import { useCallback, useState, useEffect, useRef } from "react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import type { Editor } from "@tiptap/react";
 import { motion, AnimatePresence } from "framer-motion";
+import { motionPrompt } from "@/components/ui/modal";
 import {
   Bold,
   Italic,
@@ -98,8 +99,8 @@ export function FloatingToolbar({ editor, pageId }: FloatingToolbarProps) {
     [editor],
   );
 
-  const handleLink = useCallback(() => {
-    const url = window.prompt("URL:");
+  const handleLink = useCallback(async () => {
+    const url = await motionPrompt("Enter URL", { placeholder: "https://..." });
     if (url) {
       editor.chain().focus().setLink({ href: url }).run();
     }
@@ -218,11 +219,11 @@ export function FloatingToolbar({ editor, pageId }: FloatingToolbarProps) {
               <ToolBtn
                 icon={<MessageSquare size={14} />}
                 title="Add comment"
-                onClick={() => {
+                onClick={async () => {
                   const { from, to } = editor.state.selection;
                   if (from === to) return; // No selection
                   const selectedText = editor.state.doc.textBetween(from, to, " ");
-                  const commentText = window.prompt("Add a comment:");
+                  const commentText = await motionPrompt("Add a comment", { placeholder: "Write your comment..." });
                   if (!commentText?.trim()) return;
                   const threadId = useCommentStore.getState().addThread(
                     pageId ?? "", // pageId from parent

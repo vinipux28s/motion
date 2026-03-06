@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ImagePlus, Smile, X, Trash2, GripHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EmojiPicker } from "@/components/EmojiPicker";
+import { motionPrompt } from "@/components/ui/modal";
 
 interface PageHeaderProps {
   emoji?: string;
@@ -51,8 +52,8 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
     [onEmojiChange],
   );
 
-  const handleCoverUrl = useCallback(() => {
-    const url = window.prompt("Cover image URL:");
+  const handleCoverUrl = useCallback(async () => {
+    const url = await motionPrompt("Enter cover image URL", { placeholder: "https://..." });
     if (url) {
       onCoverChange(url);
       setShowCoverPicker(false);

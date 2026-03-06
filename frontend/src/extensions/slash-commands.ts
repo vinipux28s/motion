@@ -6,6 +6,7 @@ import { Extension } from "@tiptap/react";
 import { Suggestion } from "@tiptap/suggestion";
 import type { Editor, Range } from "@tiptap/react";
 import type { SuggestionOptions } from "@tiptap/suggestion";
+import { motionPrompt } from "@/components/ui/modal";
 
 export interface SlashCommandItem {
   title: string;
@@ -168,8 +169,8 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       icon: "image",
       group: "Media",
       preview: `<div style="display:flex;align-items:center;justify-content:center;height:60px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">🖼️ Image preview</span></div>`,
-      command: ({ editor, range }) => {
-        const url = window.prompt("Image URL:");
+      command: async ({ editor, range }) => {
+        const url = await motionPrompt("Enter the image URL", { placeholder: "https://..." });
         if (url) {
           editor.chain().focus().deleteRange(range).setImage({ src: url }).run();
         }
@@ -181,8 +182,8 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       icon: "video",
       group: "Media",
       preview: `<div style="display:flex;align-items:center;justify-content:center;height:60px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">▶️ Video embed</span></div>`,
-      command: ({ editor, range }) => {
-        const url = window.prompt("Video URL (YouTube, Vimeo, etc.):");
+      command: async ({ editor, range }) => {
+        const url = await motionPrompt("Enter video URL (YouTube, Vimeo, etc.)", { placeholder: "https://..." });
         if (url) {
           editor
             .chain()
@@ -201,8 +202,8 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       icon: "music",
       group: "Media",
       preview: `<div style="display:flex;align-items:center;justify-content:center;height:40px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">🎵 Audio player</span></div>`,
-      command: ({ editor, range }) => {
-        const url = window.prompt("Audio URL:");
+      command: async ({ editor, range }) => {
+        const url = await motionPrompt("Enter audio file URL", { placeholder: "https://..." });
         if (url) {
           editor
             .chain()
@@ -219,8 +220,8 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       icon: "bookmark",
       group: "Media",
       preview: `<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border)"><span>🔗</span><span style="font-size:12px">example.com — Link preview</span></div>`,
-      command: ({ editor, range }) => {
-        const url = window.prompt("URL:");
+      command: async ({ editor, range }) => {
+        const url = await motionPrompt("Enter bookmark URL", { placeholder: "https://..." });
         if (url) {
           const domain = url.replace(/^https?:\/\//, "").split("/")[0];
           editor.chain().focus().deleteRange(range).setWebBookmark({ url, title: domain }).run();
@@ -233,8 +234,8 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       icon: "file",
       group: "Media",
       preview: `<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border)"><span>📎</span><span style="font-size:12px">document.pdf</span></div>`,
-      command: ({ editor, range }) => {
-        const url = window.prompt("File URL:");
+      command: async ({ editor, range }) => {
+        const url = await motionPrompt("Enter file URL", { placeholder: "https://..." });
         if (url) {
           const name = url.split("/").pop() || "file";
           editor.chain().focus().deleteRange(range).setFileBlock({ src: url, name }).run();
@@ -281,8 +282,8 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       icon: "globe",
       group: "Advanced",
       preview: `<div style="display:flex;align-items:center;justify-content:center;height:60px;border-radius:6px;background:var(--color-surface);border:1px dashed var(--color-border)"><span style="opacity:0.5;font-size:12px">🌐 Website embed</span></div>`,
-      command: ({ editor, range }) => {
-        const url = window.prompt("Embed URL:");
+      command: async ({ editor, range }) => {
+        const url = await motionPrompt("Enter embed URL", { placeholder: "https://..." });
         if (url) {
           editor.chain().focus().deleteRange(range).setEmbed({ src: url }).run();
         }
@@ -305,8 +306,8 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       icon: "link",
       group: "Advanced",
       preview: `<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:var(--color-surface);border:1px solid var(--color-border)"><span>🔗</span><span style="font-size:13px;text-decoration:underline">Linked page</span></div>`,
-      command: ({ editor, range }) => {
-        const url = window.prompt("Page link URL:");
+      command: async ({ editor, range }) => {
+        const url = await motionPrompt("Enter page link URL", { placeholder: "https://..." });
         if (url) {
           editor
             .chain()
@@ -355,8 +356,8 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       icon: "refreshCw",
       group: "Components",
       preview: `<div style="padding:8px;border-radius:6px;border:1px dashed var(--color-border);background:var(--color-surface)">Synced Block</div>`,
-      command: ({ editor, range }) => {
-        const id = window.prompt("Enter source block ID to sync:");
+      command: async ({ editor, range }) => {
+        const id = await motionPrompt("Enter source block ID to sync", { placeholder: "Block ID" });
         if (id) {
           editor.chain().focus().deleteRange(range).setSyncedBlock({ sourceBlockId: id }).run();
         } else {

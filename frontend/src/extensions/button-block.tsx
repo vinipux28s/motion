@@ -5,6 +5,7 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import { ReactNodeViewRenderer, NodeViewWrapper } from "@tiptap/react";
 import { useState } from "react";
 import { ExternalLink, Pencil } from "lucide-react";
+import { motionAlert, motionConfirm } from "@/components/ui/modal";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -28,20 +29,19 @@ function ButtonBlockView(props: any) {
     setEditing(false);
   };
 
-  const handleExecute = (e: React.MouseEvent) => {
+  const handleExecute = async (e: React.MouseEvent) => {
     if (editing) return;
     if (actionType === "url" && url) {
       window.open(url, "_blank");
     } else if (actionType === "confirm") {
-      const confirmed = window.confirm(actionPayload || "Are you sure?");
+      const confirmed = await motionConfirm(actionPayload || "Are you sure?");
       if (confirmed) {
-        alert("Action confirmed!");
+        await motionAlert("Action confirmed!");
       }
     } else if (actionType === "insertBlock") {
-      // Very basic example: using the tiptap command to insert text
       props.editor.commands.insertContent(actionPayload || "Inserted content");
     } else if (actionType === "updatePage") {
-      alert(`Page update simulated with payload: ${actionPayload}`);
+      await motionAlert(`Page update simulated with payload: ${actionPayload}`);
     } else {
       e.preventDefault();
       setEditing(true);
