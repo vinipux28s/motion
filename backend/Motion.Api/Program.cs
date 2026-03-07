@@ -49,6 +49,7 @@ app.UseCors("Motion");
 // ── Endpoints ───────────────────────────────────────────────────
 app.MapBlockEndpoints();
 app.MapWorkspaceEndpoints();
+app.MapStorageEndpoints();
 
 // ── SignalR hub ─────────────────────────────────────────────────
 app.MapHub<SyncHub>("/hubs/sync");

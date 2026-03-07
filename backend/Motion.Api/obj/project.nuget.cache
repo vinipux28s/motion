@@ -1,11 +1,11 @@
 {
   "version": 2,
-  "dgSpecHash": "++3102MtJPI=",
+  "dgSpecHash": "PKIl1iAzqm4=",
   "success": true,
   "projectFilePath": "C:\\Users\\viniw\\dev\\projects\\motion\\backend\\Motion.Api\\Motion.Api.csproj",
   "expectedPackageFiles": [
-    "C:\\Users\\viniw\\.nuget\\packages\\awssdk.core\\4.0.0.3\\awssdk.core.4.0.0.3.nupkg.sha512",
-    "C:\\Users\\viniw\\.nuget\\packages\\awssdk.s3\\4.0.0.3\\awssdk.s3.4.0.0.3.nupkg.sha512",
+    "C:\\Users\\viniw\\.nuget\\packages\\awssdk.core\\4.0.3.15\\awssdk.core.4.0.3.15.nupkg.sha512",
+    "C:\\Users\\viniw\\.nuget\\packages\\awssdk.s3\\4.0.18.7\\awssdk.s3.4.0.18.7.nupkg.sha512",
     "C:\\Users\\viniw\\.nuget\\packages\\humanizer.core\\2.14.1\\humanizer.core.2.14.1.nupkg.sha512",
     "C:\\Users\\viniw\\.nuget\\packages\\microsoft.aspnetcore.openapi\\10.0.0\\microsoft.aspnetcore.openapi.10.0.0.nupkg.sha512",
     "C:\\Users\\viniw\\.nuget\\packages\\microsoft.build\\17.7.2\\microsoft.build.17.7.2.nupkg.sha512",
@@ -47,18 +47,5 @@
     "C:\\Users\\viniw\\.nuget\\packages\\system.security.permissions\\9.0.0\\system.security.permissions.9.0.0.nupkg.sha512",
     "C:\\Users\\viniw\\.nuget\\packages\\system.windows.extensions\\9.0.0\\system.windows.extensions.9.0.0.nupkg.sha512"
   ],
-  "logs": [
-    {
-      "code": "NU1901",
-      "level": "Warning",
-      "message": "Package 'AWSSDK.Core' 4.0.0.3 has a known low severity vulnerability, https://github.com/advisories/GHSA-9cvc-h2w8-phrp",
-      "projectPath": "C:\\Users\\viniw\\dev\\projects\\motion\\backend\\Motion.Api\\Motion.Api.csproj",
-      "warningLevel": 1,
-      "filePath": "C:\\Users\\viniw\\dev\\projects\\motion\\backend\\Motion.Api\\Motion.Api.csproj",
-      "libraryId": "AWSSDK.Core",
-      "targetGraphs": [
-        "net10.0"
-      ]
-    }
-  ]
+  "logs": []
 }

@@ -52,7 +52,7 @@
           "dependencies": {
             "AWSSDK.S3": {
               "target": "Package",
-              "version": "[4.0.0.3, )"
+              "version": "[4.0.18.7, )"
             },
             "Microsoft.AspNetCore.OpenApi": {
               "target": "Package",

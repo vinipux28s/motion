@@ -2,7 +2,7 @@
   "version": 3,
   "targets": {
     "net10.0": {
-      "AWSSDK.Core/4.0.0.3": {
+      "AWSSDK.Core/4.0.3.15": {
         "type": "package",
         "compile": {
           "lib/net8.0/AWSSDK.Core.dll": {
@@ -15,10 +15,10 @@
           }
         }
       },
-      "AWSSDK.S3/4.0.0.3": {
+      "AWSSDK.S3/4.0.18.7": {
         "type": "package",
         "dependencies": {
-          "AWSSDK.Core": "[4.0.0.3, 5.0.0)"
+          "AWSSDK.Core": "[4.0.3.15, 5.0.0)"
         },
         "compile": {
           "lib/net8.0/AWSSDK.S3.dll": {
@@ -1198,15 +1198,15 @@
     }
   },
   "libraries": {
-    "AWSSDK.Core/4.0.0.3": {
-      "sha512": "pqHRxwcL35Pq2BTkG2ebFBqP4MXNIv2lSV4LGDohYwqdZRYTy50ZIyRoi4psbbDfX98PbcndXAuhkt5USWExcQ==",
+    "AWSSDK.Core/4.0.3.15": {
+      "sha512": "1haLKyBjhwV34uafRco2du36ACf2k0pjKqhYj//y4TROSk3OW/faov0/+zGZidUyUuNP06hvUb8U/LgNPKsSeg==",
       "type": "package",
-      "path": "awssdk.core/4.0.0.3",
+      "path": "awssdk.core/4.0.3.15",
       "hasTools": true,
       "files": [
         ".nupkg.metadata",
         ".signature.p7s",
-        "awssdk.core.4.0.0.3.nupkg.sha512",
+        "awssdk.core.4.0.3.15.nupkg.sha512",
         "awssdk.core.nuspec",
         "images/AWSLogo.png",
         "lib/net472/AWSSDK.Core.dll",
@@ -1224,17 +1224,17 @@
         "tools/account-management.ps1"
       ]
     },
-    "AWSSDK.S3/4.0.0.3": {
-      "sha512": "88ynMipuY2t4vlaKX+ubHt9gkHT5zEH0sVlJ7sHh7wTmI07qUJTA2QwzcqnFTuji8xn9iRT3WYLKbTgSyv9HWA==",
+    "AWSSDK.S3/4.0.18.7": {
+      "sha512": "piNwr4vGTewqCWHA5J/pP3HrKZ7/jZXiY3FrBAzofh1oEM++AlwY7YgVRcnkLvYKGWSlZgb7MnDG99hyP60How==",
       "type": "package",
-      "path": "awssdk.s3/4.0.0.3",
+      "path": "awssdk.s3/4.0.18.7",
       "hasTools": true,
       "files": [
         ".nupkg.metadata",
         ".signature.p7s",
         "analyzers/dotnet/cs/AWSSDK.S3.CodeAnalysis.dll",
         "analyzers/dotnet/cs/SharedAnalysisCode.dll",
-        "awssdk.s3.4.0.0.3.nupkg.sha512",
+        "awssdk.s3.4.0.18.7.nupkg.sha512",
         "awssdk.s3.nuspec",
         "images/AWSLogo.png",
         "lib/net472/AWSSDK.S3.dll",
@@ -3128,7 +3128,7 @@
   },
   "projectFileDependencyGroups": {
     "net10.0": [
-      "AWSSDK.S3 >= 4.0.0.3",
+      "AWSSDK.S3 >= 4.0.18.7",
       "Microsoft.AspNetCore.OpenApi >= 10.0.0",
       "Microsoft.EntityFrameworkCore >= 10.0.0",
       "Microsoft.EntityFrameworkCore.Design >= 10.0.0",
@@ -3188,7 +3188,7 @@
         "dependencies": {
           "AWSSDK.S3": {
             "target": "Package",
-            "version": "[4.0.0.3, )"
+            "version": "[4.0.18.7, )"
           },
           "Microsoft.AspNetCore.OpenApi": {
             "target": "Package",
@@ -3651,17 +3651,5 @@
         }
       }
     }
-  },
-  "logs": [
-    {
-      "code": "NU1901",
-      "level": "Warning",
-      "warningLevel": 1,
-      "message": "Package 'AWSSDK.Core' 4.0.0.3 has a known low severity vulnerability, https://github.com/advisories/GHSA-9cvc-h2w8-phrp",
-      "libraryId": "AWSSDK.Core",
-      "targetGraphs": [
-        "net10.0"
-      ]
-    }
-  ]
+  }
 }
