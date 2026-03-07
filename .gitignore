@@ -16,6 +16,9 @@ target
 node_modules/
 dist/
 *.tsbuildinfo
+appSettings.Development.json
+appSettings.Production.json
+appSettings.json
 
 # ── Environment ──────────────────────────────────────────────────
 .env
