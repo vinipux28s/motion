@@ -1,71 +1,21 @@
 /**
- * S3-compatible media upload service for Cloudflare R2 (or any S3-compatible storage).
- *
- * Configuration is via environment variables:
- *   VITE_S3_ENDPOINT     — e.g. https://<account>.r2.cloudflarestorage.com
- *   VITE_S3_BUCKET       — bucket name
- *   VITE_S3_ACCESS_KEY   — access key ID
- *   VITE_S3_SECRET_KEY   — secret access key
- *   VITE_S3_PUBLIC_URL   — public URL prefix for uploaded files (optional)
+ * S3-compatible media upload service using Presigned URLs via the Motion API.
+ * Configuration is handled on the backend via environment variables.
+ * 
+ * Frontend requires:
+ *   VITE_API_URL - URL of the C# backend (e.g. http://localhost:5000)
  */
 
-const S3_ENDPOINT = import.meta.env.VITE_S3_ENDPOINT || "";
-const S3_BUCKET = import.meta.env.VITE_S3_BUCKET || "";
-const S3_ACCESS_KEY = import.meta.env.VITE_S3_ACCESS_KEY || "";
-const S3_SECRET_KEY = import.meta.env.VITE_S3_SECRET_KEY || "";
-const S3_PUBLIC_URL = import.meta.env.VITE_S3_PUBLIC_URL || "";
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 export function isS3Configured(): boolean {
-  return !!(S3_ENDPOINT && S3_BUCKET && S3_ACCESS_KEY && S3_SECRET_KEY);
+  // We assume if API_URL is set, the backend is reachable and can handle S3.
+  // The API will return an error if its own S3 env vars are missing.
+  return !!API_URL;
 }
 
 /**
- * Generate a unique object key for an upload.
- */
-function generateKey(file: File, prefix = "media"): string {
-  const ext = file.name.split(".").pop() || "bin";
-  const id = crypto.randomUUID();
-  const timestamp = Date.now();
-  return `${prefix}/${timestamp}-${id}.${ext}`;
-}
-
-/**
- * Create HMAC-SHA256 signature for AWS Signature V4.
- * Uses subtle crypto (available in modern browsers and Tauri).
- */
-async function hmacSha256(key: ArrayBuffer, message: string): Promise<ArrayBuffer> {
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    key,
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  return crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(message));
-}
-
-async function sha256(data: ArrayBuffer): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hash))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-async function getSignatureKey(
-  secretKey: string,
-  dateStamp: string,
-  region: string,
-  service: string,
-): Promise<ArrayBuffer> {
-  let key = await hmacSha256(new TextEncoder().encode(`AWS4${secretKey}`).buffer as ArrayBuffer, dateStamp);
-  key = await hmacSha256(key, region);
-  key = await hmacSha256(key, service);
-  key = await hmacSha256(key, "aws4_request");
-  return key;
-}
-
-/**
- * Upload a file to S3-compatible storage using AWS Signature V4.
+ * Fetch a presigned URL from the backend and upload the file directly to S3.
  * Returns the public URL of the uploaded file.
  */
 export async function uploadToS3(
@@ -73,77 +23,45 @@ export async function uploadToS3(
   options?: { prefix?: string; onProgress?: (pct: number) => void },
 ): Promise<string> {
   if (!isS3Configured()) {
-    throw new Error("S3 is not configured. Set VITE_S3_* environment variables.");
+    throw new Error("API URL is not configured. Set VITE_API_URL.");
   }
 
-  const key = generateKey(file, options?.prefix);
-  const endpoint = S3_ENDPOINT.replace(/\/$/, "");
-  const url = `${endpoint}/${S3_BUCKET}/${key}`;
+  // 1. Get Presigned URL from backend
+  const presignRes = await fetch(`${API_URL.replace(/\/$/, "")}/api/storage/presign`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      filename: file.name,
+      contentType: file.type,
+      prefix: options?.prefix || "media",
+    }),
+  });
 
-  // Date formatting
-  const now = new Date();
-  const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, "");
-  const amzDate = now.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
-  const region = "auto"; // Cloudflare R2 uses "auto"
-  const service = "s3";
+  if (!presignRes.ok) {
+    const text = await presignRes.text();
+    throw new Error(`Failed to get upload URL (${presignRes.status}): ${text}`);
+  }
 
-  // Read file as ArrayBuffer
-  const fileBuffer = await file.arrayBuffer();
-  const payloadHash = await sha256(fileBuffer);
+  const { uploadUrl, publicUrl } = await presignRes.json();
 
-  // Canonical headers
-  const host = new URL(url).host;
-  const canonicalHeaders = `content-type:${file.type}\nhost:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
-  const signedHeaders = "content-type;host;x-amz-content-sha256;x-amz-date";
-
-  // Canonical request
-  const canonicalUri = `/${S3_BUCKET}/${key}`;
-  const canonicalRequest = [
-    "PUT",
-    canonicalUri,
-    "", // query string
-    canonicalHeaders,
-    signedHeaders,
-    payloadHash,
-  ].join("\n");
-
-  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
-  const stringToSign = [
-    "AWS4-HMAC-SHA256",
-    amzDate,
-    credentialScope,
-    await sha256(new TextEncoder().encode(canonicalRequest).buffer as ArrayBuffer),
-  ].join("\n");
-
-  const signingKey = await getSignatureKey(S3_SECRET_KEY, dateStamp, region, service);
-  const signatureBuffer = await hmacSha256(signingKey, stringToSign);
-  const signature = Array.from(new Uint8Array(signatureBuffer))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-
-  const authHeader = `AWS4-HMAC-SHA256 Credential=${S3_ACCESS_KEY}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-
-  const response = await fetch(url, {
+  // 2. PUT file directly to S3/Cloudflare using the Presigned URL
+  const uploadRes = await fetch(uploadUrl, {
     method: "PUT",
     headers: {
       "Content-Type": file.type,
-      "x-amz-content-sha256": payloadHash,
-      "x-amz-date": amzDate,
-      Authorization: authHeader,
     },
-    body: fileBuffer,
+    body: file,
   });
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`S3 upload failed (${response.status}): ${text}`);
+  if (!uploadRes.ok) {
+    const text = await uploadRes.text();
+    throw new Error(`S3 upload failed (${uploadRes.status}): ${text}`);
   }
 
-  // Return the public URL
-  if (S3_PUBLIC_URL) {
-    return `${S3_PUBLIC_URL.replace(/\/$/, "")}/${key}`;
-  }
-  return url;
+  // 3. Return the final public URL
+  return publicUrl;
 }
 
 /**
@@ -178,7 +96,7 @@ export function pickAndUpload(
 
 /**
  * Pick and upload a file, returning the resulting URL.
- * Falls back gracefully if S3 is not configured.
+ * Falls back gracefully if upload fails or is not configured.
  */
 export async function pickAndUploadOrFallback(
   accept: string,
@@ -189,7 +107,8 @@ export async function pickAndUploadOrFallback(
   }
   try {
     return await pickAndUpload(accept, options);
-  } catch {
+  } catch (e) {
+    console.error("Presigned URL Upload failed, falling back", e);
     return null;
   }
 }
