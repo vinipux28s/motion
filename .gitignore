@@ -16,14 +16,20 @@ target
 node_modules/
 dist/
 *.tsbuildinfo
-appSettings.Development.json
-appSettings.Production.json
-appSettings.json
+
+# ── .NET Secrets ─────────────────────────────────────────────────
+**/appSettings.Development.json
+**/appSettings.Production.json
+**/appSettings.json
+**/obj/
+**/bin/
 
 # ── Environment ──────────────────────────────────────────────────
 .env
 .env.local
 .env.production
+.env.example
+!.env.example.template
 
 # ── IDE ──────────────────────────────────────────────────────────
 .idea/
