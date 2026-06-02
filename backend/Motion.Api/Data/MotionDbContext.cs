@@ -1,0 +1,57 @@
+using Microsoft.EntityFrameworkCore;
+using Motion.Api.Models;
+
+namespace Motion.Api.Data;
+
+public class MotionDbContext : DbContext
+{
+    public MotionDbContext(DbContextOptions<MotionDbContext> options) : base(options) { }
+
+    public DbSet<Block> Blocks => Set<Block>();
+    public DbSet<Workspace> Workspaces => Set<Workspace>();
+    public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<Asset> Assets => Set<Asset>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // ── Block ───────────────────────────────────────────────
+        modelBuilder.Entity<Block>(b =>
+        {
+            b.HasIndex(x => x.ParentId);
+            b.HasIndex(x => x.WorkspaceId);
+            b.HasIndex(x => new { x.ParentId, x.Position });
+            b.HasIndex(x => x.Type);
+            b.HasIndex(x => x.IsDeleted);
+
+            // Self-referencing parent → children
+            b.HasOne(x => x.Parent)
+             .WithMany(x => x.Children)
+             .HasForeignKey(x => x.ParentId)
+             .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasOne(x => x.Workspace)
+             .WithMany(x => x.Blocks)
+             .HasForeignKey(x => x.WorkspaceId)
+             .OnDelete(DeleteBehavior.Cascade);
+
+            // Global query filter for soft-delete
+            b.HasQueryFilter(x => !x.IsDeleted);
+        });
+
+        // ── WorkspaceMember ─────────────────────────────────────
+        modelBuilder.Entity<WorkspaceMember>(wm =>
+        {
+            wm.HasIndex(x => new { x.WorkspaceId, x.UserId }).IsUnique();
+        });
+
+        // ── Asset ───────────────────────────────────────────────
+        modelBuilder.Entity<Asset>(a =>
+        {
+            a.HasIndex(x => x.BlockId);
+            a.HasIndex(x => x.WorkspaceId);
+        });
+    }
+}

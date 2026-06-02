@@ -1,50 +1,222 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { useEffect, useRef, useCallback } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Sidebar } from './components/Sidebar';
+import { BlockEditor } from './components/BlockEditor';
+import { TabBar } from './components/TabBar';
+import { PagePeek } from './components/PagePeek';
+import { EmptyState } from './components/EmptyState';
+import { CommandPalette } from './components/CommandPalette';
+import { SettingsDialog } from './components/SettingsDialog';
+import { useBlockStore } from './stores/block-store';
+import { useWorkspaceStore } from './stores/workspace-store';
+import { useUIStore } from './stores/ui-store';
+import { useTabStore } from './stores/tab-store';
+import { startSyncLoop, stopSyncLoop } from './lib/sync-engine';
+import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
+import { useLocalStorage } from './hooks/use-local-storage';
+import {
+  TooltipProvider,
+} from './components/ui/tooltip';
+import { Toaster } from './components/ui/toaster';
+import { MotionModalProvider } from './components/ui/modal';
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 1000 * 60 * 5,
+      retry: 1,
+    },
+  },
+});
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+function AppLayout() {
+  const activePageId = useBlockStore((s) => s.activePageId);
+  const blocks = useBlockStore((s) => s.blocks);
+  useWorkspaceStore((s) => s.activeWorkspaceId);
+  useKeyboardShortcuts();
+
+  const settingsOpen = useUIStore((s) => s.settingsOpen);
+  const closeSettings = useUIStore((s) => s.closeSettings);
+  const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
+  const sidebarHovered = useUIStore((s) => s.sidebarHovered);
+  const setSidebarHovered = useUIStore((s) => s.setSidebarHovered);
+
+  const openTab = useTabStore((s) => s.openTab);
+  const updateTabMeta = useTabStore((s) => s.updateTabMeta);
+
+  // Auto-open a tab when a page is opened
+  useEffect(() => {
+    if (!activePageId) return;
+    const page = blocks.get(activePageId);
+    let title = "Untitled";
+    let emoji: string | null = null;
+    if (page) {
+      try {
+        const props = JSON.parse(page.properties);
+        title = props.text || "Untitled";
+        emoji = props.emoji || null;
+      } catch { /* */ }
+    }
+    openTab(activePageId, title, emoji);
+  }, [activePageId]);
+
+  // Keep tab meta in sync with block changes
+  useEffect(() => {
+    if (!activePageId) return;
+    const page = blocks.get(activePageId);
+    if (!page) return;
+    try {
+      const props = JSON.parse(page.properties);
+      updateTabMeta(activePageId, props.text || "Untitled", props.emoji || null);
+    } catch { /* */ }
+  }, [activePageId, blocks]);
+
+  // Listen for deep-link navigation events (motion://page/<id>)
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen<string>('deep-link-navigate', (event) => {
+      try {
+        const raw = event.payload;
+        const match = raw.match(/motion:\/\/page\/([a-zA-Z0-9-]+)/);
+        if (match?.[1]) {
+          const pageId = match[1];
+          useBlockStore.getState().setActivePageId(pageId);
+        }
+      } catch { /* ignore malformed deep links */ }
+    }).then((fn) => { unlisten = fn; });
+    return () => { unlisten?.(); };
+  }, []);
+
+  const showFloatingSidebar = sidebarCollapsed && sidebarHovered;
+
+  const [sidebarWidth, setSidebarWidth] = useLocalStorage('sidebar-width', 260);
+  const isResizing = useRef(false);
+
+  const handleResizeStart = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      isResizing.current = true;
+      const startX = e.clientX;
+      const startWidth = sidebarWidth;
+
+      const handleMove = (ev: MouseEvent) => {
+        if (!isResizing.current) return;
+        const newWidth = Math.max(200, Math.min(400, startWidth + ev.clientX - startX));
+        setSidebarWidth(newWidth);
+      };
+
+      const handleUp = () => {
+        isResizing.current = false;
+        document.removeEventListener('mousemove', handleMove);
+        document.removeEventListener('mouseup', handleUp);
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+      };
+
+      document.addEventListener('mousemove', handleMove);
+      document.addEventListener('mouseup', handleUp);
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+    },
+    [sidebarWidth, setSidebarWidth]
+  );
+
+  useEffect(() => {
+    startSyncLoop();
+    return () => stopSyncLoop();
+  }, []);
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+    <TooltipProvider delayDuration={300}>
+      <div className="flex h-screen overflow-hidden bg-[var(--color-bg)]">
+        {/* ── Sidebar ─────────────────── */}
+        <motion.div
+          animate={{ width: sidebarCollapsed ? 0 : sidebarWidth }}
+          transition={{ duration: 0.08, ease: 'easeOut' }}
+          className="relative shrink-0 overflow-hidden"
+        >
+          <div style={{ width: sidebarWidth }} className="h-full">
+            <Sidebar />
+          </div>
+        </motion.div>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
+        {/* ── Resize handle ────────────── */}
+        {!sidebarCollapsed && (
+          <div
+            className="w-1 shrink-0 cursor-col-resize group relative
+                       hover:bg-[var(--color-accent)]/30 active:bg-[var(--color-accent)]/50
+                       transition-colors duration-150"
+            onMouseDown={handleResizeStart}
+          >
+            <div className="absolute inset-y-0 -left-1 -right-1" />
+          </div>
+        )}
 
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
+        {/* ── Floating sidebar (shows on hover when triggered from TabBar button) ── */}
+        <AnimatePresence>
+          {showFloatingSidebar && (
+            <>
+              {/* Backdrop overlay */}
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                className="fixed inset-0 z-40 bg-black/20"
+                onClick={() => setSidebarHovered(false)}
+              />
+              {/* Floating sidebar panel */}
+              <motion.div
+                initial={{ x: -sidebarWidth, opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={{ x: -sidebarWidth, opacity: 0 }}
+                transition={{ duration: 0.12, ease: 'easeOut' }}
+                className="fixed top-0 left-0 h-full z-50 shadow-2xl"
+                style={{ width: sidebarWidth }}
+                onMouseLeave={() => setSidebarHovered(false)}
+              >
+                <Sidebar />
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
+
+        {/* ── Main content ─────────────── */}
+        <main className="flex-1 flex flex-col overflow-hidden relative">
+          {/* Tab bar (includes sidebar toggle) */}
+          <TabBar />
+
+          {activePageId ? (
+            <div className="flex-1 flex flex-col overflow-hidden">
+              <BlockEditor pageId={activePageId} />
+            </div>
+          ) : (
+            <div className="flex-1 flex flex-col overflow-hidden">
+              <EmptyState />
+            </div>
+          )}
+        </main>
+
+        <CommandPalette />
+        <PagePeek />
+        <SettingsDialog
+          open={settingsOpen}
+          onOpenChange={(open) => !open && closeSettings()}
         />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+      </div>
+    </TooltipProvider>
+  );
+}
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AppLayout />
+      <Toaster />
+      <MotionModalProvider />
+    </QueryClientProvider>
   );
 }
 

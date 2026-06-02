@@ -1,0 +1,516 @@
+/* ── TipTap editor styles ─────────────────────────────────── */
+/* Uses Motion design tokens from app.css                      */
+
+/* Remove ALL outlines/borders from the editor */
+.tiptap-editor,
+.tiptap-editor *,
+.tiptap-editor .ProseMirror,
+.tiptap-editor .ProseMirror-focused,
+[contenteditable="true"],
+[contenteditable="true"]:focus,
+[contenteditable="true"]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.tiptap-editor {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0 32px 64px;
+}
+
+.tiptap-editor .ProseMirror {
+  min-height: 300px;
+  caret-color: var(--color-accent);
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--color-text);
+}
+
+/* ── Placeholder ─────────────────────────────────────────── */
+.tiptap-editor .ProseMirror p.is-editor-empty:first-child::before,
+.tiptap-editor .ProseMirror .is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--color-text-tertiary);
+  pointer-events: none;
+  height: 0;
+}
+
+/* ── Headings ────────────────────────────────────────────── */
+.tiptap-editor h1 {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.2;
+  margin-top: 2rem;
+  margin-bottom: 0.5rem;
+  color: var(--color-text);
+  letter-spacing: -0.02em;
+}
+
+.tiptap-editor h2 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+  color: var(--color-text);
+  letter-spacing: -0.01em;
+}
+
+.tiptap-editor h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1.25rem;
+  margin-bottom: 0.25rem;
+  color: var(--color-text);
+}
+
+/* ── Paragraphs ──────────────────────────────────────────── */
+.tiptap-editor p {
+  margin-bottom: 0.25rem;
+}
+
+/* ── Links ───────────────────────────────────────────────── */
+.tiptap-editor a,
+.tiptap-editor .editor-link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(124, 58, 237, 0.3);
+  transition: text-decoration-color 0.15s;
+  cursor: text;
+}
+.tiptap-editor a:hover,
+.tiptap-editor .editor-link:hover {
+  text-decoration-color: var(--color-accent);
+}
+/* Ctrl/Cmd-held: show pointer to hint "click to open" */
+:root:has(body) .tiptap-editor a {
+  /* JS handles open via handleClick when ctrlKey/metaKey is held */
+}
+
+/* ── Code ────────────────────────────────────────────────── */
+.tiptap-editor code {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 0.15em 0.4em;
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  color: #c084fc;
+}
+
+.tiptap-editor pre {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 1rem;
+  padding-top: 2rem;
+  margin: 1rem 0;
+  overflow-x: auto;
+  position: relative;
+}
+.tiptap-editor pre::before {
+  content: attr(data-language);
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border-bottom-left-radius: 6px;
+  border-top-right-radius: 7px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  user-select: none;
+}
+.tiptap-editor pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.875em;
+  color: var(--color-text-secondary);
+}
+
+/* ── Code syntax highlight tokens ────────────────────────── */
+.tiptap-editor pre .hljs-comment,
+.tiptap-editor pre .hljs-quote { color: #6a737d; font-style: italic; }
+.tiptap-editor pre .hljs-keyword,
+.tiptap-editor pre .hljs-selector-tag { color: #c678dd; }
+.tiptap-editor pre .hljs-string,
+.tiptap-editor pre .hljs-addition { color: #98c379; }
+.tiptap-editor pre .hljs-number,
+.tiptap-editor pre .hljs-literal { color: #d19a66; }
+.tiptap-editor pre .hljs-built_in,
+.tiptap-editor pre .hljs-type { color: #e5c07b; }
+.tiptap-editor pre .hljs-function .hljs-title,
+.tiptap-editor pre .hljs-title { color: #61afef; }
+.tiptap-editor pre .hljs-attr,
+.tiptap-editor pre .hljs-attribute { color: #d19a66; }
+.tiptap-editor pre .hljs-variable,
+.tiptap-editor pre .hljs-template-variable { color: #e06c75; }
+.tiptap-editor pre .hljs-deletion { color: #e06c75; }
+.tiptap-editor pre .hljs-meta { color: #56b6c2; }
+.tiptap-editor pre .hljs-emphasis { font-style: italic; }
+.tiptap-editor pre .hljs-strong { font-weight: bold; }
+
+/* ── Blockquote ──────────────────────────────────────────── */
+.tiptap-editor blockquote {
+  border-left: 3px solid var(--color-accent);
+  padding-left: 1rem;
+  margin: 1rem 0;
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
+/* ── Highlight ───────────────────────────────────────────── */
+.tiptap-editor mark {
+  background-color: rgba(250, 204, 21, 0.25);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0.1em 0.15em;
+}
+
+/* ── Horizontal rule ─────────────────────────────────────── */
+.tiptap-editor hr {
+  border: none;
+  border-top: 1px solid var(--color-border);
+  margin: 1.5rem 0;
+}
+
+/* ── Lists ───────────────────────────────────────────────── */
+.tiptap-editor ul,
+.tiptap-editor ol {
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+}
+.tiptap-editor ul > li {
+  list-style-type: disc;
+}
+.tiptap-editor ul > li > ul > li {
+  list-style-type: circle;
+}
+.tiptap-editor ul > li > ul > li > ul > li {
+  list-style-type: square;
+}
+.tiptap-editor ol > li {
+  list-style-type: decimal;
+}
+.tiptap-editor li {
+  margin: 0.25rem 0;
+}
+.tiptap-editor li p {
+  margin: 0;
+}
+/* Nested block content inside list items */
+.tiptap-editor li > .node-view-content,
+.tiptap-editor li > div {
+  width: 100%;
+}
+
+/* ── Task list ───────────────────────────────────────────── */
+.tiptap-editor ul[data-type="taskList"] {
+  list-style: none;
+  padding: 0;
+}
+.tiptap-editor ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  list-style: none;
+}
+.tiptap-editor ul[data-type="taskList"] li > label {
+  margin-top: 0.3rem;
+  flex-shrink: 0;
+}
+.tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"] {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-text-tertiary);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.15s;
+  position: relative;
+  display: block;
+}
+.tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"]:hover {
+  border-color: var(--color-accent);
+}
+.tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"]:checked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  width: 5px;
+  height: 8px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.tiptap-editor ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  text-decoration: line-through;
+  color: var(--color-text-tertiary);
+}
+
+/* ── Toggle list (details/summary) — NodeView controlled ─ */
+.tiptap-editor .details-toggle {
+  /* Styled via Tailwind in the NodeView component */
+}
+.tiptap-editor .details-toggle .details-summary {
+  cursor: text;
+}
+.tiptap-editor .details-toggle .details-content {
+  border-top: 1px solid var(--color-border);
+  margin-left: 0;
+}
+/* When toggle is closed, hide the content */
+.tiptap-editor .details-toggle[data-details-open="false"] .details-content {
+  display: none;
+}
+/* Hide native details/summary arrows */
+.tiptap-editor details { display: contents; }
+.tiptap-editor summary { list-style: none; }
+.tiptap-editor summary::-webkit-details-marker { display: none; }
+
+/* ── Callout ─────────────────────────────────────────────── */
+.tiptap-editor div[data-type="callout"] {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: 8px;
+  margin: 0.75rem 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+.tiptap-editor div[data-type="callout"] .callout-emoji {
+  font-size: 1.25rem;
+  flex-shrink: 0;
+  line-height: 1.5;
+  user-select: none;
+}
+.tiptap-editor div[data-type="callout"] .callout-content {
+  flex: 1;
+  min-width: 0;
+}
+.tiptap-editor div[data-type="callout"] .callout-content p {
+  margin: 0;
+}
+
+/* ── Image ───────────────────────────────────────────────── */
+.tiptap-editor img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 1rem 0;
+}
+.tiptap-editor img.ProseMirror-selectednode {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* ── Table ───────────────────────────────────────────────── */
+.tiptap-editor table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1rem 0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.tiptap-editor td,
+.tiptap-editor th {
+  border: 1px solid var(--color-border);
+  padding: 0.5rem 0.75rem;
+  min-width: 80px;
+  vertical-align: top;
+  color: var(--color-text);
+}
+.tiptap-editor th {
+  background: var(--color-surface);
+  font-weight: 600;
+  text-align: left;
+  color: var(--color-text-secondary);
+}
+.tiptap-editor .selectedCell {
+  background: var(--color-accent-muted);
+}
+.tiptap-editor .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--color-accent);
+  cursor: col-resize;
+}
+
+/* ── Text colors ─────────────────────────────────────────── */
+.tiptap-editor [style*="color"] {
+  /* Ensure text color overrides are visible */
+}
+
+/* ── Emoji / cover bar ───────────────────────────────────── */
+.page-cover {
+  width: 100%;
+  height: 200px;
+  object-fit: cover;
+  border-radius: 0;
+}
+.page-emoji {
+  font-size: 4rem;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* ── Nested block support ────────────────────────────────── */
+.tiptap-editor .ProseMirror > * + * {
+  margin-top: 0.35rem;
+}
+.tiptap-editor li > * + * {
+  margin-top: 0.2rem;
+}
+
+/* ── Block drag handle ───────────────────────────────────── */
+.block-handle {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  border-radius: 4px;
+  color: var(--color-text-muted);
+  opacity: 0.5;
+  transition: opacity 0.1s, background 0.1s;
+  z-index: 10;
+  user-select: none;
+}
+.block-handle:hover {
+  opacity: 1;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+.block-handle:active {
+  cursor: grabbing;
+}
+
+/* ── Block handle action menu ────────────────────────────── */
+.block-handle-menu {
+  position: absolute;
+  z-index: 50;
+  min-width: 180px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(12px);
+}
+.block-handle-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  border: none;
+  background: none;
+  text-align: left;
+  transition: background 0.1s, color 0.1s;
+}
+.block-handle-menu-item:hover {
+  background: var(--color-sidebar-hover);
+  color: var(--color-text);
+}
+.block-handle-menu-item.disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.block-handle-menu-item .icon {
+  font-size: 14px;
+  width: 18px;
+  text-align: center;
+}
+.block-handle-menu-separator {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--color-border);
+}
+
+/* ── Block drop indicator ───────────────────── */
+.block-drop-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--color-accent);
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 50;
+  transition: top 0.05s ease;
+}
+
+/* ── Columns layout ─────────────────────────── */
+.tiptap-editor div[data-type="columns"] {
+  display: grid !important;
+  gap: 16px;
+  margin: 8px 0;
+  width: 100%;
+}
+.tiptap-editor div[data-type="column"] {
+  border: 1px dashed var(--color-border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  min-height: 40px;
+  overflow: hidden;
+}
+.tiptap-editor div[data-type="column"]:focus-within {
+  border-color: var(--color-primary);
+}
+
+/* ── Web Bookmark ───────────────────────────── */
+.tiptap-editor div[data-type="webBookmark"] {
+  margin: 8px 0;
+}
+
+/* ── Math Block ─────────────────────────────── */
+.tiptap-editor div[data-type="mathBlock"] {
+  margin: 8px 0;
+}
+
+/* ── Embed ──────────────────────────────────── */
+.tiptap-editor div[data-type="embed"] {
+  margin: 8px 0;
+}
+
+/* ── Comment highlights ─────────────────────── */
+.tiptap-editor .comment-highlight {
+  background-color: rgba(255, 212, 0, 0.2);
+  border-bottom: 2px solid rgba(255, 212, 0, 0.6);
+  padding: 1px 0;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.tiptap-editor .comment-highlight:hover {
+  background-color: rgba(255, 212, 0, 0.35);
+}
+[data-theme="light"] .tiptap-editor .comment-highlight {
+  background-color: rgba(255, 212, 0, 0.3);
+  border-bottom-color: rgba(255, 180, 0, 0.7);
+}
+
+

@@ -4,12 +4,17 @@ services:
     restart: always
     environment:
       POSTGRES_USER: motion_admin
-      POSTGRES_PASSWORD: 1234567890!
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-1234567890!}
       POSTGRES_DB: motion_db
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U motion_admin -d motion_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
   api:
     build:
@@ -19,9 +24,14 @@ services:
     ports:
       - "5000:8080"
     environment:
-      - ConnectionStrings__DefaultConnection=Host=db;Database=motion_db;Username=motion_admin;Password=1234567890!
+      - ConnectionStrings__DefaultConnection=Host=db;Database=motion_db;Username=motion_admin;Password=${POSTGRES_PASSWORD:-1234567890!}
+      - Storage__Endpoint=${STORAGE_ENDPOINT:-}
+      - Storage__AccessKeyId=${STORAGE_ACCESS_KEY_ID:-}
+      - Storage__SecretAccessKey=${STORAGE_SECRET_ACCESS_KEY:-}
+      - Storage__BucketName=${STORAGE_BUCKET_NAME:-motion-assets}
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   npm:
     image: 'jc21/nginx-proxy-manager:latest'
