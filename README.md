@@ -1,185 +1,71 @@
-# Motion
+# 🚀 Motion: A Local-First, CRDT-Powered Notion Clone
 
-A **local-first**, lightning-fast Notion clone built with Tauri, React, and .NET.
+Motion is a lightning-fast, local-first workspace and block-based editor. Designed to combine the absolute zero-latency performance of local desktop applications with the seamless, real-time collaboration of cloud-native platforms. 
 
-## Features
+Unlike traditional web applications where the cloud is the source of truth, **Motion treats the local SQLite database as the primary source of truth**, with the cloud acting purely as a sync relay and asynchronous processing engine.
 
-### Editor
-- **Rich text editing** — Bold, italic, underline, strikethrough, highlight, text color, background color
-- **Block types** — Headings (H1-H3), paragraphs, bullet/numbered lists, task lists, code blocks (syntax-highlighted), blockquotes, tables, images, dividers, callouts, toggle blocks, superscript, subscript
-- **Slash commands** — Type `/` for an 18-item command menu with hover previews
-- **Floating toolbar** — Selection-based formatting, turn-into block types, AI actions, text/background colors
-- **Image support** — Paste from clipboard, drag-and-drop files, URL embedding
-- **Code blocks** — Syntax highlighting (lowlight), language label badge, One Dark + GitHub themes
-- **Tables** — Resizable columns with full header/cell support
-- **Callouts** — Info/warning/tip/error variants with icons
-- **Toggle blocks** — Collapsible content sections
+---
 
-### AI (Groq)
-- **8 AI actions** — Improve, proofread, explain, summarize, reformat, shorten, lengthen, translate
-- **13 languages** — Translation support via floating toolbar
-- **4 models** — Llama 3.3 70B (default), Llama 3.1 8B, Gemma 2 9B, Mixtral 8x7B
-- **Configurable** — API key and model selection in settings
+## 🏗 High-Level Architecture
 
-### Pages & Navigation
-- **Nested pages** — Infinite depth with collapsible sidebar tree
-- **Favorites** — Star pages for quick access, dedicated favorites section
-- **Page history** — Back/forward navigation buttons
-- **Breadcrumbs** — Full path navigation with clickable ancestors
-- **Command palette** — `⌘K` for quick search, page switching, theme toggling
-- **Last visited** — Automatically restores your last open page
-- **Page templates** — 8 built-in templates (Meeting Notes, To-Do, Journal, Project Plan, etc.)
-- **Table of contents** — Live heading outline panel with click-to-scroll
-- **Page lock** — Read-only mode to prevent accidental edits
+Motion relies on a hybrid architectural pattern: a tightly integrated local desktop client, a highly optimized Node.js real-time sync relay, and an enterprise-grade .NET Core microservices ecosystem for background processing and AI.
 
-### Themes & Customization
-- **Dark & light themes** — Full color system with CSS variables
-- **System theme** — Follows OS preference
-- **Syntax highlighting** — One Dark (dark) and GitHub (light) code themes
-- **Configurable shortcuts** — 12 editable keyboard bindings
-- **Focus mode** — Distraction-free writing with hidden sidebar
+### 1. The Client (Tauri + React)
+* **App Shell:** Tauri 2.0 (Rust). Extremely lightweight, providing native OS capabilities and IPC (Inter-Process Communication).
+* **Frontend:** React + TypeScript.
+* **State Management:** Zustand (UI state) + Yjs (Document state).
+* **Editor Engine:** TipTap (Headless, block-based rich text editor with native collaborative support).
+* **Local Persistence:** SQLite (via Tauri Rust plugins). Stores Yjs binary blobs for flawless offline merging, plus an FTS5 (Full-Text Search) read-model for instant document querying.
 
-### Export
-- **Copy as text/HTML/Markdown** — Three clipboard formats
-- **Export as .md** — Download complete Markdown file
-- **Print / PDF** — Styled print preview with browser Save as PDF
+### 2. The Real-Time Sync Relay (Node.js + Hocuspocus)
+* **Engine:** Hocuspocus (Node.js). A dedicated WebSockets server built specifically to route and manage Yjs CRDT (Conflict-free Replicated Data Type) updates.
+* **Database:** PostgreSQL. Stores the authoritative cloud backup of Yjs binary updates.
+* **Role:** Simply merges state vectors from multiple clients in real-time. It does *not* parse blocks or process business logic.
 
-### Data Management
-- **Trash system** — Soft delete with restore and permanent delete
-- **Reading time** — Word count and estimated reading time in header
-- **Full-text search** — FTS5-powered search with sidebar filter
-- **Offline-first** — Works without internet, syncs when connected
+### 3. The Enterprise Services (.NET Core 8)
+To keep the sync relay lightweight, all heavy computation, external API integrations, and background jobs are offloaded to an event-driven architecture powered by .NET Core.
+* **Communication:** Webhooks from Hocuspocus, REST/gRPC from the Tauri client, and Message Queuing (RabbitMQ/Hangfire).
 
-## Architecture
+---
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                        Tauri Desktop App                         │
-│  ┌────────────────────────┐   ┌────────────────────────────────┐ │
-│  │   React + TypeScript   │   │       Rust Backend (Tauri)     │ │
-│  │                        │◄─►│                                │ │
-│  │  • TipTap Editor       │IPC│  • SQLite (WAL mode)           │ │
-│  │  • Zustand Stores      │   │  • FTS5 Full-Text Search       │ │
-│  │  • Yjs CRDT Engine     │   │  • Local Asset Storage         │ │
-│  │  • React Query         │   │  • Sync Queue                  │ │
-│  │  • Virtual Scrolling   │   │                                │ │
-│  └────────────┬───────────┘   └────────────────────────────────┘ │
-│               │ WebSocket                                        │
-└───────────────┼──────────────────────────────────────────────────┘
-                │
-    ┌───────────▼──────────────┐
-    │   .NET 10 API Server     │
-    │                          │
-    │  • SignalR Hub (sync)    │
-    │  • Block CRUD REST API   │
-    │  • PostgreSQL (EF Core)  │
-    │  • S3/R2 Asset Storage   │
-    └──────────────────────────┘
-```
+## 🧩 Core Data Philosophy
 
 ### Everything is a Block
+A document in Motion is not an HTML string; it is a flat array of Blocks (paragraphs, database rows, checkboxes). 
+* **Fractional Indexing:** Instead of maintaining fragile parent-child arrays, ordering is handled via fractional indexing strings (e.g., `sort_order: "a"`, `"b"`, `"c"`). This allows sub-millisecond sorting and prevents synchronization conflicts when multiple users reorder blocks offline.
 
-Pages, paragraphs, headings, images, todos — they're all **blocks** with a unified schema:
+### The Dual-Storage Sync Strategy
+1. **The Sync Model (BLOBs):** Every keystroke generates a Yjs `Uint8Array` delta. Tauri saves this binary delta to a local SQLite `document_updates` table.
+2. **The Read Model (FTS):** A background Rust worker occasionally extracts plain text from the Yjs state and populates a separate SQLite table using Full-Text Search (FTS5) for instant global search.
 
-```json
-{
-  "id": "uuid",
-  "parent_id": "uuid | null",
-  "type": "paragraph | heading_1 | todo | image | ...",
-  "properties": { "text": "Hello world" },
-  "position": 0,
-  "workspace_id": "uuid"
-}
-```
+---
 
-### Local-First Data Flow
+## ⚙️ The .NET Microservices Ecosystem
 
-1. **User types** → Write to local SQLite immediately (< 1ms)
-2. **UI updates** → Zustand store reflects change instantly
-3. **Sync queue** → Change is enqueued for background sync
-4. **Online?** → Yjs CRDT delta sent via WebSocket to SignalR hub
-5. **Server merges** → PostgreSQL updated, delta broadcast to other clients
-6. **Conflict-free** → Yjs CRDTs guarantee automatic, seamless merging
+While the Node.js relay handles real-time WebSockets, the heavy lifting of the application is routed to a suite of highly scalable, robust C# microservices.
 
-## Tech Stack
+### 1. Motion AI Service (Semantic Kernel)
+* **Purpose:** Generates content, summarizes documents, and adjusts tone on the fly.
+* **Architecture:** When a user requests AI assistance, the Tauri client calls this ASP.NET Core Web API. The service utilizes **Microsoft Semantic Kernel** to orchestrate prompts, manage context windows, and stream responses back to the client via Server-Sent Events (SSE). 
+* **Tech:** ASP.NET Core Web API, Semantic Kernel, OpenAI API, SSE.
 
-| Layer | Technology |
-|-------|-----------|
-| App Shell | Tauri v2 (Rust + Web) |
-| Frontend | React 19 + TypeScript |
-| Editor | TipTap v3 (ProseMirror) |
-| Styling | Tailwind CSS v4 |
-| State | Zustand + React Query |
-| Animations | Framer Motion |
-| UI Components | Radix UI + shadcn/ui |
-| CRDT Sync | Yjs + y-websocket |
-| AI | Groq API (Llama 3.3) |
-| Local DB | SQLite (rusqlite, WAL, FTS5) |
-| Remote API | .NET 10 Minimal API + SignalR |
-| Remote DB | PostgreSQL 15 (EF Core) |
-| Object Storage | S3-compatible (Cloudflare R2) |
-| Icons | Lucide React |
+### 2. Document Export Engine (Background Processing)
+* **Purpose:** Compiles deeply nested block documents into clean PDF, Markdown, or HTML files.
+* **Architecture:** Exporting a document is computationally heavy. The frontend requests an export, and the .NET API pushes a job to a message queue (**RabbitMQ** or **Hangfire**). A background `.NET Worker Service` picks up the job, fetches the document state, uses libraries like `PuppeteerSharp` or `iText7` to render the file, uploads it to an AWS S3 bucket, and notifies the client via SignalR or a webhook.
+* **Tech:** .NET Worker Services, RabbitMQ/Hangfire, PuppeteerSharp, AWS S3.
 
-## Getting Started
+### 3. Third-Party Integrations & Webhooks Gateway
+* **Purpose:** Connects Motion to the outside world (e.g., `/jira` commands, GitHub PR previews, Slack notifications).
+* **Architecture:** When a specific block type is updated or created, Hocuspocus fires a secure webhook to this .NET gateway. The gateway validates HMAC signatures, handles complex OAuth 2.0 flows, maps payloads, and communicates with external APIs. External API keys are securely managed via Azure Key Vault / AWS Secrets Manager.
+* **Tech:** ASP.NET Core Minimal APIs, IHttpClientFactory, Azure Key Vault, OAuth2.
 
-### Prerequisites
+---
 
-- [Rust](https://rustup.rs/) (stable)
-- [Node.js](https://nodejs.org/) (v20+)
-- [.NET 10 SDK](https://dotnet.microsoft.com/)
-- [Docker](https://docs.docker.com/get-docker/) (for PostgreSQL)
+## 🚀 Future Roadmap (Someday/Maybe)
 
-### Development
+* **Asset Processing & OCR Pipeline (Cloud Native):** An event-driven .NET pipeline. When a user uploads an image/PDF to S3, an event triggers a `.NET Worker`. This worker will compress the asset, generate thumbnails, and run Azure AI Vision / Tesseract OCR to extract text from the images, pushing the result into the search database for universal indexing.
 
-```bash
-# 1. Start PostgreSQL
-docker compose up db -d
+---
 
-# 2. Start the .NET API
-cd backend/Motion.Api
-dotnet run
-
-# 3. Start the Tauri desktop app (from the frontend directory)
-cd frontend
-npm install --legacy-peer-deps
-npm run tauri dev
-```
-
-### Environment Variables
-
-Copy `.env.example` to `.env` and fill in your values:
-
-```bash
-cp .env.example .env
-```
-
-## Project Structure
-
-```
-motion/
-├── backend/
-│   └── Motion.Api/
-│       ├── Data/          # EF Core DbContext
-│       ├── Dtos/          # Request/response DTOs
-│       ├── Endpoints/     # REST API endpoints
-│       ├── Hubs/          # SignalR sync hub
-│       ├── Models/        # Entity models (Block, Workspace, etc.)
-│       └── Migrations/    # EF Core migrations
-├── frontend/
-│   ├── src/
-│   │   ├── components/    # React components
-│   │   ├── lib/           # Tauri bridge, sync engine
-│   │   ├── stores/        # Zustand state management
-│   │   ├── styles/        # Global + editor CSS
-│   │   └── types/         # TypeScript type definitions
-│   └── src-tauri/
-│       └── src/
-│           ├── db.rs       # SQLite database + FTS5
-│           ├── commands.rs # Tauri IPC commands
-│           └── lib.rs      # App setup
-└── docker-compose.yml
-```
-
-## License
-
-See [LICENSE](LICENSE).
+## 🛠 Getting Started
+*(Instructions for spinning up the local dev environment, Docker Compose for Postgres/RabbitMQ, running the Rust client, Node relay, and .NET services will go here).*
