@@ -51,29 +51,24 @@ if (!string.IsNullOrEmpty(s3SecretKey)) builder.Configuration["Storage:SecretAcc
 var s3Bucket = Environment.GetEnvironmentVariable("S3_BUCKET");
 if (!string.IsNullOrEmpty(s3Bucket)) builder.Configuration["Storage:BucketName"] = s3Bucket;
 
-var smtpHost = Environment.GetEnvironmentVariable("SMTP_HOST");
-if (!string.IsNullOrEmpty(smtpHost)) builder.Configuration["Smtp:Host"] = smtpHost;
+var resendApiKey = Environment.GetEnvironmentVariable("RESEND_API_KEY");
+if (!string.IsNullOrEmpty(resendApiKey)) builder.Configuration["Resend:ApiKey"] = resendApiKey;
 
-var smtpPort = Environment.GetEnvironmentVariable("SMTP_PORT");
-if (int.TryParse(smtpPort, out var parsedSmtpPort)) builder.Configuration["Smtp:Port"] = parsedSmtpPort.ToString();
+var resendFromAddress = Environment.GetEnvironmentVariable("WAITLIST_FROM_ADDRESS");
+if (!string.IsNullOrEmpty(resendFromAddress)) builder.Configuration["Resend:FromAddress"] = resendFromAddress;
 
-var smtpUsername = Environment.GetEnvironmentVariable("SMTP_USERNAME");
-if (!string.IsNullOrEmpty(smtpUsername)) builder.Configuration["Smtp:Username"] = smtpUsername;
+var resendFromName = Environment.GetEnvironmentVariable("WAITLIST_FROM_NAME");
+if (!string.IsNullOrEmpty(resendFromName)) builder.Configuration["Resend:FromName"] = resendFromName;
 
-var smtpPassword = Environment.GetEnvironmentVariable("SMTP_PASSWORD");
-if (!string.IsNullOrEmpty(smtpPassword)) builder.Configuration["Smtp:Password"] = smtpPassword;
+var resendBaseUrl = Environment.GetEnvironmentVariable("RESEND_BASE_URL");
+if (!string.IsNullOrEmpty(resendBaseUrl)) builder.Configuration["Resend:BaseUrl"] = resendBaseUrl;
 
-var smtpFromAddress = Environment.GetEnvironmentVariable("WAITLIST_FROM_ADDRESS");
-if (!string.IsNullOrEmpty(smtpFromAddress)) builder.Configuration["Smtp:FromAddress"] = smtpFromAddress;
-
-var smtpFromName = Environment.GetEnvironmentVariable("WAITLIST_FROM_NAME");
-if (!string.IsNullOrEmpty(smtpFromName)) builder.Configuration["Smtp:FromName"] = smtpFromName;
-
-var smtpEnableSsl = Environment.GetEnvironmentVariable("SMTP_ENABLE_SSL");
-if (bool.TryParse(smtpEnableSsl, out var parsedSmtpEnableSsl)) builder.Configuration["Smtp:EnableSsl"] = parsedSmtpEnableSsl.ToString();
-
-builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
-builder.Services.AddScoped<IWaitlistEmailService, SmtpWaitlistEmailService>();
+builder.Services.Configure<ResendOptions>(builder.Configuration.GetSection(ResendOptions.SectionName));
+builder.Services.AddHttpClient<IWaitlistEmailService, ResendWaitlistEmailService>((services, client) =>
+{
+    var options = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ResendOptions>>().Value;
+    client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+});
 
 builder.Services.AddSignalR()
     .AddJsonProtocol(options =>

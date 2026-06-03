@@ -1,59 +1,69 @@
-using System.Net;
-using System.Net.Mail;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Motion.Api.Models;
 using Motion.Api.Options;
 
 namespace Motion.Api.Services;
 
-public sealed class SmtpWaitlistEmailService(
-    IOptions<SmtpOptions> smtpOptions,
-    ILogger<SmtpWaitlistEmailService> logger) : IWaitlistEmailService
+public sealed class ResendWaitlistEmailService(
+    HttpClient httpClient,
+    IOptions<ResendOptions> resendOptions,
+    ILogger<ResendWaitlistEmailService> logger) : IWaitlistEmailService
 {
-    private readonly SmtpOptions _smtpOptions = smtpOptions.Value;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly ResendOptions _resendOptions = resendOptions.Value;
 
     public async Task SendEnrollmentConfirmationAsync(WaitlistEntry entry, CancellationToken cancellationToken)
     {
         ValidateOptions();
 
-        using var message = new MailMessage
+        var payload = new ResendEmailRequest(
+            From: FormatFromAddress(),
+            To: [entry.Email],
+            Subject: "You're on the Motion waitlist",
+            Html: BuildHtmlBody(entry),
+            Text: BuildPlainTextBody(entry));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "emails")
         {
-            From = new MailAddress(_smtpOptions.FromAddress, _smtpOptions.FromName),
-            Subject = "You're on the Motion waitlist",
-            Body = BuildPlainTextBody(entry),
-            IsBodyHtml = false,
-            BodyEncoding = System.Text.Encoding.UTF8,
-            SubjectEncoding = System.Text.Encoding.UTF8,
+            Content = new StringContent(JsonSerializer.Serialize(payload, JsonOptions), Encoding.UTF8, "application/json"),
         };
 
-        message.To.Add(new MailAddress(entry.Email, entry.Name));
-        message.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(
-            BuildHtmlBody(entry),
-            System.Text.Encoding.UTF8,
-            "text/html"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _resendOptions.ApiKey);
+        request.Headers.UserAgent.ParseAdd("motion-api/1.0");
+        request.Headers.Add("Idempotency-Key", $"waitlist-{entry.Id}");
 
-        using var client = new SmtpClient(_smtpOptions.Host, _smtpOptions.Port)
+        logger.LogInformation("Sending waitlist confirmation email to {Email} via Resend API", entry.Email);
+
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
         {
-            EnableSsl = _smtpOptions.EnableSsl,
-            DeliveryMethod = SmtpDeliveryMethod.Network,
-            UseDefaultCredentials = false,
-            Credentials = string.IsNullOrWhiteSpace(_smtpOptions.Username)
-                ? CredentialCache.DefaultNetworkCredentials
-                : new NetworkCredential(_smtpOptions.Username, _smtpOptions.Password),
-        };
-
-        logger.LogInformation("Sending waitlist confirmation email to {Email}", entry.Email);
-        await client.SendMailAsync(message, cancellationToken);
+            throw new InvalidOperationException($"Resend API request failed with status {(int)response.StatusCode}: {responseBody}");
+        }
     }
 
     private void ValidateOptions()
     {
-        if (string.IsNullOrWhiteSpace(_smtpOptions.Host) ||
-            string.IsNullOrWhiteSpace(_smtpOptions.FromAddress))
+        if (string.IsNullOrWhiteSpace(_resendOptions.ApiKey) ||
+            string.IsNullOrWhiteSpace(_resendOptions.FromAddress))
         {
-            throw new InvalidOperationException("SMTP settings are incomplete. Configure Smtp:Host and Smtp:FromAddress.");
+            throw new InvalidOperationException("Resend settings are incomplete. Configure Resend:ApiKey and Resend:FromAddress.");
         }
     }
+
+    private string FormatFromAddress() =>
+        string.IsNullOrWhiteSpace(_resendOptions.FromName)
+            ? _resendOptions.FromAddress
+            : $"{_resendOptions.FromName} <{_resendOptions.FromAddress}>";
 
     private static string BuildPlainTextBody(WaitlistEntry entry)
     {
@@ -74,7 +84,7 @@ public sealed class SmtpWaitlistEmailService(
 
     private static string BuildHtmlBody(WaitlistEntry entry)
     {
-        var greeting = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(entry.Name) ? "Hi," : $"Hi {entry.Name},");
+        var greeting = System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(entry.Name) ? "Hi," : $"Hi {entry.Name},");
 
         return $"""
             <!doctype html>
@@ -100,4 +110,11 @@ public sealed class SmtpWaitlistEmailService(
             </html>
             """;
     }
+
+    private sealed record ResendEmailRequest(
+        string From,
+        IReadOnlyList<string> To,
+        string Subject,
+        string Html,
+        string Text);
 }

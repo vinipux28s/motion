@@ -34,17 +34,15 @@ The waitlist form expects `VITE_API_URL` to point to the API. The default in `.e
 
 ## Waitlist Email Setup
 
-To send confirmation emails, configure these variables in your local `.env`:
+To send confirmation emails through Resend, configure these variables in your local `.env`:
 
 ```env
-SMTP_HOST=smtp.resend.com
-SMTP_PORT=587
-SMTP_USERNAME=resend
-SMTP_PASSWORD=your_smtp_password
+RESEND_API_KEY=re_your_api_key
 WAITLIST_FROM_ADDRESS=hello@motion.app
+WAITLIST_FROM_NAME=Motion
 ```
 
-Without valid SMTP settings, the backend will still save waitlist entries, but confirmation email delivery will fail.
+The sender address must be on a domain you verified in Resend. Without valid Resend settings, the backend will still save waitlist entries, but confirmation email delivery will fail.
 
 ## Build For Production
 
