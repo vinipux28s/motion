@@ -1,0 +1,29 @@
+name: Deploy Landing Page
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "landing-page/**"
+      - ".github/workflows/deploy-landing-page.yml"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy landing page via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DROPLET_IP }}
+          username: root
+          password: ${{ secrets.DROPLET_PASSWORD }}
+          script: |
+            cd /opt/motion
+            git pull origin main
+            
+            # Export the secret as an environment variable so Docker Compose can pass it to the build args
+            export LANDING_PAGE_VITE_API_URL="${{ secrets.LANDING_PAGE_VITE_API_URL }}"
+            
+            # Rebuild and restart ONLY the landing page container
+            docker compose up -d --build landing-page
