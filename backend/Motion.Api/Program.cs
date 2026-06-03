@@ -4,6 +4,7 @@ using Motion.Api.Endpoints;
 using Motion.Api.Hubs;
 using Motion.Api.Options;
 using Motion.Api.Services;
+using Resend;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -52,7 +53,10 @@ var s3Bucket = Environment.GetEnvironmentVariable("S3_BUCKET");
 if (!string.IsNullOrEmpty(s3Bucket)) builder.Configuration["Storage:BucketName"] = s3Bucket;
 
 var resendApiKey = Environment.GetEnvironmentVariable("RESEND_API_KEY");
-if (!string.IsNullOrEmpty(resendApiKey)) builder.Configuration["Resend:ApiKey"] = resendApiKey;
+if (!string.IsNullOrEmpty(resendApiKey)) builder.Configuration["Resend:ApiToken"] = resendApiKey;
+
+var resendApiToken = Environment.GetEnvironmentVariable("RESEND_APITOKEN");
+if (!string.IsNullOrEmpty(resendApiToken)) builder.Configuration["Resend:ApiToken"] = resendApiToken;
 
 var resendFromAddress = Environment.GetEnvironmentVariable("WAITLIST_FROM_ADDRESS");
 if (!string.IsNullOrEmpty(resendFromAddress)) builder.Configuration["Resend:FromAddress"] = resendFromAddress;
@@ -60,15 +64,25 @@ if (!string.IsNullOrEmpty(resendFromAddress)) builder.Configuration["Resend:From
 var resendFromName = Environment.GetEnvironmentVariable("WAITLIST_FROM_NAME");
 if (!string.IsNullOrEmpty(resendFromName)) builder.Configuration["Resend:FromName"] = resendFromName;
 
-var resendBaseUrl = Environment.GetEnvironmentVariable("RESEND_BASE_URL");
-if (!string.IsNullOrEmpty(resendBaseUrl)) builder.Configuration["Resend:BaseUrl"] = resendBaseUrl;
-
-builder.Services.Configure<ResendOptions>(builder.Configuration.GetSection(ResendOptions.SectionName));
-builder.Services.AddHttpClient<IWaitlistEmailService, ResendWaitlistEmailService>((services, client) =>
+var configuredResendApiToken = builder.Configuration["Resend:ApiToken"];
+if (string.IsNullOrWhiteSpace(configuredResendApiToken))
 {
-    var options = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ResendOptions>>().Value;
-    client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+    var legacyApiKey = builder.Configuration["Resend:ApiKey"];
+    if (!string.IsNullOrWhiteSpace(legacyApiKey))
+    {
+        builder.Configuration["Resend:ApiToken"] = legacyApiKey;
+    }
+}
+
+builder.Services.AddOptions();
+builder.Services.AddHttpClient<ResendClient>();
+builder.Services.Configure<ResendOptions>(builder.Configuration.GetSection(ResendOptions.SectionName));
+builder.Services.Configure<ResendClientOptions>(options =>
+{
+    options.ApiToken = builder.Configuration["Resend:ApiToken"]!;
 });
+builder.Services.AddTransient<IResend, ResendClient>();
+builder.Services.AddScoped<IWaitlistEmailService, ResendWaitlistEmailService>();
 
 builder.Services.AddSignalR()
     .AddJsonProtocol(options =>
@@ -84,6 +98,7 @@ builder.Services.AddCors(options =>
         policy.WithOrigins(
                 "http://localhost:1420",
                 "http://localhost:5173",
+                "http://localhost:5174",
                 "http://localhost:4173",
                 "tauri://localhost",
                 "https://tauri.localhost")
