@@ -1,121 +1,178 @@
+import { useState } from "react";
+import { Cloud, Database, HardDrive, RadioTower, Server } from "lucide-react";
 import { motion } from "motion/react";
-import { Database, Cloud, Zap } from "lucide-react";
+
+type FlowTarget = "local" | "relay" | "cloud" | "services";
+
+const nodes: Array<{
+  id: FlowTarget;
+  title: string;
+  subtitle: string;
+  icon: typeof HardDrive;
+  accent: string;
+}> = [
+  {
+    id: "local",
+    title: "Local client",
+    subtitle: "Tauri shell, React UI",
+    icon: HardDrive,
+    accent: "text-accent",
+  },
+  {
+    id: "relay",
+    title: "Sync relay",
+    subtitle: "Hocuspocus WebSocket",
+    icon: RadioTower,
+    accent: "text-cyan-300",
+  },
+  {
+    id: "cloud",
+    title: "Cloud store",
+    subtitle: "PostgreSQL backup",
+    icon: Cloud,
+    accent: "text-amber-300",
+  },
+  {
+    id: "services",
+    title: "API services",
+    subtitle: ".NET waitlist and exports",
+    icon: Server,
+    accent: "text-accent",
+  },
+];
 
 export function ArchitectureDiagram() {
+  const [activeTarget, setActiveTarget] = useState<FlowTarget>("relay");
+
   return (
-    <div className="relative py-12">
-      <div className="flex items-center justify-center gap-8 max-w-4xl mx-auto">
-        {/* Local Client */}
-        <motion.div
-          initial={{ opacity: 0, x: -20 }}
-          whileInView={{ opacity: 1, x: 0 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.1 }}
-          className="flex-1"
-        >
-          <div className="bg-card border-2 border-accent/30 rounded-xl p-6 relative">
-            <div className="absolute -top-3 -left-3 size-12 bg-accent/20 rounded-full blur-lg" />
-            <div className="size-12 bg-accent/10 rounded-lg flex items-center justify-center mb-4 relative">
-              <Zap className="size-6 text-accent" />
-            </div>
-            <h4 className="font-semibold mb-2">Local Client</h4>
-            <p className="text-sm text-muted-foreground mb-3">Tauri + SQLite</p>
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-2">
-                <div className="size-1.5 rounded-full bg-accent" />
-                <span className="text-xs text-muted-foreground">Instant writes</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="size-1.5 rounded-full bg-accent" />
-                <span className="text-xs text-muted-foreground">Offline-capable</span>
-              </div>
-            </div>
-          </div>
-        </motion.div>
+    <div
+      className="relative overflow-hidden rounded-[8px] border border-border bg-card/70 p-4 backdrop-blur sm:p-6 lg:p-8"
+      onMouseLeave={() => setActiveTarget("relay")}
+    >
+      <svg
+        className="pointer-events-none absolute inset-0 hidden h-full w-full lg:block"
+        viewBox="0 0 1100 420"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="motion-flow-line" x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0%" stopColor="rgb(16 185 129)" stopOpacity="0.15" />
+            <stop offset="50%" stopColor="rgb(34 211 238)" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="rgb(251 191 36)" stopOpacity="0.15" />
+          </linearGradient>
+        </defs>
+        <motion.path
+          d="M170 210 C330 120 460 120 550 210 C640 300 770 300 930 210"
+          fill="none"
+          stroke="url(#motion-flow-line)"
+          strokeWidth="2"
+          strokeDasharray="10 14"
+          animate={{ strokeDashoffset: [0, -96] }}
+          transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
+        />
+        <motion.path
+          d="M550 210 C610 125 675 92 760 106"
+          fill="none"
+          stroke="url(#motion-flow-line)"
+          strokeWidth="2"
+          strokeDasharray="8 12"
+          animate={{ strokeDashoffset: [0, -80] }}
+          transition={{ duration: 3.5, repeat: Infinity, ease: "linear" }}
+        />
+        <motion.path
+          d="M550 210 C610 315 675 350 760 336"
+          fill="none"
+          stroke="url(#motion-flow-line)"
+          strokeWidth="2"
+          strokeDasharray="8 12"
+          animate={{ strokeDashoffset: [0, -80] }}
+          transition={{ duration: 3.5, repeat: Infinity, ease: "linear" }}
+        />
 
-        {/* Sync arrow */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          whileInView={{ opacity: 1 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.3 }}
-          className="flex flex-col items-center gap-2"
-        >
-          <div className="flex items-center gap-2">
-            <motion.div
-              animate={{ x: [0, 8, 0] }}
-              transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-              className="flex items-center gap-1"
-            >
-              <div className="h-px w-8 bg-gradient-to-r from-accent/50 to-accent" />
-              <svg className="size-3 text-accent" fill="currentColor" viewBox="0 0 20 20">
-                <path d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" />
-              </svg>
-            </motion.div>
-          </div>
-          <span className="text-xs text-muted-foreground font-medium">CRDT sync</span>
-          <div className="flex items-center gap-2">
-            <motion.div
-              animate={{ x: [0, -8, 0] }}
-              transition={{ duration: 2, repeat: Infinity, ease: "easeInOut", delay: 1 }}
-              className="flex items-center gap-1"
-            >
-              <svg className="size-3 text-accent rotate-180" fill="currentColor" viewBox="0 0 20 20">
-                <path d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" />
-              </svg>
-              <div className="h-px w-8 bg-gradient-to-l from-accent/50 to-accent" />
-            </motion.div>
-          </div>
-        </motion.div>
+        <motion.circle
+          r="5"
+          fill="rgb(16 185 129)"
+          animate={
+            activeTarget === "local"
+              ? { cx: [138, 190, 190, 138, 138], cy: [210, 178, 242, 242, 210], opacity: [0.35, 1, 1, 0.8, 0.35] }
+              : { cx: [170, 365, 550, 735, 930], cy: [210, 145, 210, 285, 210], opacity: [0.2, 1, 1, 1, 0.2] }
+          }
+          transition={{ duration: activeTarget === "local" ? 1.8 : 3.2, repeat: Infinity, ease: "easeInOut" }}
+        />
+        <motion.circle
+          r="5"
+          fill="rgb(34 211 238)"
+          animate={
+            activeTarget === "cloud"
+              ? { cx: [550, 625, 760], cy: [210, 124, 106], opacity: [0.2, 1, 0.2] }
+              : { cx: [930, 735, 550, 365, 170], cy: [210, 285, 210, 145, 210], opacity: [0.2, 1, 1, 1, 0.2] }
+          }
+          transition={{ duration: activeTarget === "cloud" ? 2 : 3.5, repeat: Infinity, ease: "easeInOut" }}
+        />
+        <motion.circle
+          r="5"
+          fill="rgb(251 191 36)"
+          animate={
+            activeTarget === "services"
+              ? { cx: [550, 625, 760], cy: [210, 316, 336], opacity: [0.2, 1, 0.2] }
+              : { cx: [170, 365, 550, 735, 930], cy: [210, 145, 210, 285, 210], opacity: [0.1, 0.7, 1, 0.7, 0.1] }
+          }
+          transition={{ duration: activeTarget === "services" ? 2 : 3.8, repeat: Infinity, ease: "easeInOut", delay: 0.35 }}
+        />
+      </svg>
 
-        {/* Cloud Relay */}
-        <motion.div
-          initial={{ opacity: 0, x: 20 }}
-          whileInView={{ opacity: 1, x: 0 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.2 }}
-          className="flex-1"
-        >
-          <div className="bg-card border-2 border-primary/30 rounded-xl p-6 relative">
-            <div className="absolute -top-3 -right-3 size-12 bg-primary/10 rounded-full blur-lg" />
-            <div className="size-12 bg-primary/10 rounded-lg flex items-center justify-center mb-4 relative">
-              <Cloud className="size-6 text-primary" />
-            </div>
-            <h4 className="font-semibold mb-2">Cloud Relay</h4>
-            <p className="text-sm text-muted-foreground mb-3">Hocuspocus + PostgreSQL</p>
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-2">
-                <div className="size-1.5 rounded-full bg-primary" />
-                <span className="text-xs text-muted-foreground">Real-time merge</span>
+      <div className="relative z-10 grid gap-4 lg:grid-cols-4">
+        {nodes.map((node, index) => {
+          const Icon = node.icon;
+          const isActive = activeTarget === node.id;
+
+          return (
+            <button
+              key={node.id}
+              type="button"
+              className={`min-h-44 rounded-[8px] border p-5 text-left transition-colors ${
+                isActive
+                  ? "border-accent/50 bg-background/90"
+                  : "border-border bg-background/65 hover:border-accent/30"
+              } ${index === 1 ? "lg:mt-24" : index === 2 ? "lg:mt-10" : index === 3 ? "lg:mt-24" : ""}`}
+              onMouseEnter={() => setActiveTarget(node.id)}
+              onFocus={() => setActiveTarget(node.id)}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex size-11 items-center justify-center rounded-[8px] border border-border bg-card">
+                  <Icon className={`size-5 ${node.accent}`} />
+                </div>
+                <span className="font-mono text-xs text-muted-foreground">0{index + 1}</span>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="size-1.5 rounded-full bg-primary" />
-                <span className="text-xs text-muted-foreground">Backup store</span>
+              <h3 className="mt-6 text-xl font-semibold">{node.title}</h3>
+              <p className="mt-2 text-sm text-muted-foreground">{node.subtitle}</p>
+              <div className="mt-6 flex items-center gap-2 text-sm">
+                <span className={`size-2 rounded-full ${isActive ? "bg-accent" : "bg-muted-foreground/40"}`} />
+                <span className={isActive ? "text-foreground" : "text-muted-foreground"}>
+                  {isActive ? "Inspecting flow" : "Available"}
+                </span>
               </div>
-            </div>
-          </div>
-        </motion.div>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Bottom services */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true }}
-        transition={{ delay: 0.4 }}
-        className="mt-8 max-w-md mx-auto"
-      >
-        <div className="bg-card border border-border rounded-xl p-5 text-center">
-          <div className="flex items-center justify-center gap-2 mb-2">
-            <Database className="size-5 text-muted-foreground" />
-            <h4 className="text-sm font-semibold">Enterprise Services</h4>
+      <div className="relative z-10 mt-4 grid gap-4 md:grid-cols-3">
+        {[
+          ["Local loop", "Immediate reads and writes inside the desktop app."],
+          ["Relay path", "Compact CRDT updates move between collaborators."],
+          ["Service path", "Waitlist, export, and future integrations stay behind API boundaries."],
+        ].map(([title, copy]) => (
+          <div key={title} className="rounded-[8px] border border-border bg-background/60 p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <Database className="size-4 text-accent" />
+              <h4 className="text-sm font-semibold">{title}</h4>
+            </div>
+            <p className="text-sm leading-6 text-muted-foreground">{copy}</p>
           </div>
-          <p className="text-xs text-muted-foreground mb-3">.NET Core microservices</p>
-          <div className="flex items-center justify-center gap-3 text-xs text-muted-foreground">
-            <span>AI · Export · Integrations</span>
-          </div>
-        </div>
-      </motion.div>
+        ))}
+      </div>
     </div>
   );
 }
