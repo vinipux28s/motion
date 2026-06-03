@@ -37,7 +37,6 @@ const DEFAULT_SHORTCUTS: ShortcutDef[] = [
   { id: "nextPage", label: "Next page", binding: { key: "ArrowDown", ctrl: true }, global: true },
   { id: "focusEditor", label: "Focus editor", binding: { key: "\\", ctrl: true }, global: true },
   { id: "toggleSidebar", label: "Toggle sidebar", binding: { key: ".", ctrl: true }, global: true },
-  { id: "commandPalette", label: "Command palette", binding: { key: "k", ctrl: true }, global: true },
   { id: "bold", label: "Bold", binding: { key: "b", ctrl: true } },
   { id: "italic", label: "Italic", binding: { key: "i", ctrl: true } },
   { id: "underline", label: "Underline", binding: { key: "u", ctrl: true } },
