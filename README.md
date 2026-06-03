@@ -6,6 +6,18 @@ Unlike traditional web applications where the cloud is the source of truth, **Mo
 
 ---
 
+## Product Screenshots
+
+![Motion workspace overview](docs/motion_screenshot.png)
+
+![Motion landing page](docs/motion_screenshot2.png)
+
+![Motion editor detail](docs/motion_pic1.png)
+
+![Motion interface detail](docs/motion_pic2.png)
+
+---
+
 ## 🏗 High-Level Architecture
 
 Motion relies on a hybrid architectural pattern: a tightly integrated local desktop client, a highly optimized Node.js real-time sync relay, and an enterprise-grade .NET Core microservices ecosystem for background processing and AI.
