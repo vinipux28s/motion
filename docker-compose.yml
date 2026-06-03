@@ -1,21 +1,4 @@
 services:
-  db:
-    image: postgres:15-alpine
-    restart: always
-    environment:
-      POSTGRES_USER: motion_admin
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-1234567890!}
-      POSTGRES_DB: motion_db
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U motion_admin -d motion_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
   api:
     build:
       context: ./backend
@@ -24,27 +7,36 @@ services:
     ports:
       - "5000:8080"
     environment:
-      - ConnectionStrings__DefaultConnection=Host=db;Database=motion_db;Username=motion_admin;Password=${POSTGRES_PASSWORD:-1234567890!}
+      - ConnectionStrings__DefaultConnection=Host=central-db;Database=motion_db;Username=postgres;Password=YourSuperSecureMasterPassword
       - Storage__Endpoint=${STORAGE_ENDPOINT:-}
       - Storage__AccessKeyId=${STORAGE_ACCESS_KEY_ID:-}
       - Storage__SecretAccessKey=${STORAGE_SECRET_ACCESS_KEY:-}
       - Storage__BucketName=${STORAGE_BUCKET_NAME:-motion-assets}
-    depends_on:
-      db:
-        condition: service_healthy
+    networks:
+      - motion-network
+      - shared-network
 
-  npm:
-    image: 'jc21/nginx-proxy-manager:latest'
+  landing-page:
+    build:
+      context: ./landing-page
+      dockerfile: Dockerfile
+      args:
+        # Added a default fallback value here to prevent pipeline build warnings
+        VITE_API_URL: ${LANDING_PAGE_VITE_API_URL:-https://oleksandr-vinichenko.xyz}
+    container_name: motion-landing-page
     restart: always
     ports:
-      - '80:80'
-      - '81:81'
-      - '443:443'
-    volumes:
-      - npm_data:/data
-      - npm_letsencrypt:/etc/letsencrypt
+      - "4173:80"
+    networks:
+      - motion-network
 
+networks:
+  motion-network:
+    driver: bridge
+  shared-network:
+    external: true
+
+# Fixed: Explicitly declared as object mappings to pass validation rules
 volumes:
-  pgdata:
-  npm_data:
-  npm_letsencrypt:
+  npm_data: {}
+  npm_letsencrypt: {}
