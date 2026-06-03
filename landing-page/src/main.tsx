@@ -7,7 +7,7 @@ import { Toaster } from "./app/components/ui/sonner.tsx";
 import "./styles/index.css";
 
 createRoot(document.getElementById("root")!).render(
-  <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+  <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
     <App />
     <Toaster richColors position="top-right" />
   </ThemeProvider>,
