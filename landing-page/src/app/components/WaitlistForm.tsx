@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState, useTransition } from "react";
+import { ArrowRight, Mail, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { getWaitlistStats, joinWaitlist } from "../lib/waitlist";
@@ -64,57 +65,77 @@ export function WaitlistForm() {
   }
 
   return (
-    <div id="waitlist" className="scroll-mt-28 mx-auto mt-10 max-w-2xl rounded-2xl border border-border bg-card/80 p-6 text-left shadow-lg shadow-black/5 backdrop-blur-sm md:scroll-mt-32">
-      <div className="mb-6">
-        <p className="text-sm font-medium uppercase tracking-[0.18em] text-accent">Waitlist</p>
-        <h3 className="mt-3 text-2xl font-semibold tracking-tight">Get early access to Motion</h3>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Join the list for launch updates, product previews, and the first invite wave.
-        </p>
-        {subscriberCount !== null ? (
-          <p className="mt-3 text-sm font-medium text-foreground">
-            {new Intl.NumberFormat().format(subscriberCount)} people already joined.
+    <div
+      id="waitlist"
+      className="scroll-mt-28 rounded-[8px] border border-border bg-card/80 p-4 shadow-2xl shadow-black/15 backdrop-blur-xl md:scroll-mt-32 md:p-8"
+    >
+      <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
+        <div>
+          <div className="mb-6 flex size-11 items-center justify-center rounded-[8px] border border-border bg-background/70">
+            <Mail className="size-5 text-accent" />
+          </div>
+          <p className="text-sm font-medium text-accent">Early access</p>
+          <h2 className="mt-3 text-3xl font-semibold leading-tight md:text-4xl">
+            Get the first Motion invite wave.
+          </h2>
+          <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground">
+            Join for launch updates, product previews, and access as the local-first workspace moves toward public release.
           </p>
-        ) : null}
+
+          {subscriberCount !== null ? (
+            <div className="mt-6 inline-flex items-center gap-2 rounded-[8px] border border-border bg-background/70 px-3 py-2 text-sm">
+              <Users className="size-4 text-accent" />
+              <span className="font-medium">{new Intl.NumberFormat().format(subscriberCount)}</span>
+              <span className="text-muted-foreground">people joined</span>
+            </div>
+          ) : null}
+        </div>
+
+        <form className="rounded-[8px] border border-border bg-background/70 p-4 md:p-5" onSubmit={onSubmit}>
+          <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
+            <div className="space-y-2">
+              <Label htmlFor="waitlist-name" className="text-sm">
+                Name
+              </Label>
+              <Input
+                id="waitlist-name"
+                name="name"
+                placeholder="Jane"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                autoComplete="name"
+                className="h-10 rounded-[8px] border-border/80 bg-card focus-visible:ring-2 focus-visible:ring-accent/50"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="waitlist-email" className="text-sm">
+                Email
+              </Label>
+              <Input
+                id="waitlist-email"
+                name="email"
+                type="email"
+                placeholder="jane@company.com"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="email"
+                required
+                className="h-10 rounded-[8px] border-border/80 bg-card focus-visible:ring-2 focus-visible:ring-accent/50"
+              />
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Button type="submit" size="lg" className="h-10 rounded-[8px] sm:min-w-44" disabled={isPending}>
+              {isPending ? "Joining..." : "Join waitlist"}
+              <ArrowRight className="size-4" />
+            </Button>
+            <p className="text-sm leading-6 text-muted-foreground">
+              Product updates and access invites only.
+            </p>
+          </div>
+        </form>
       </div>
-
-      <form className="space-y-4" onSubmit={onSubmit}>
-        <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
-          <div className="space-y-2">
-            <Label htmlFor="waitlist-name">Name</Label>
-            <Input
-              id="waitlist-name"
-              name="name"
-              placeholder="Jane"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              autoComplete="name"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="waitlist-email">Email</Label>
-            <Input
-              id="waitlist-email"
-              name="email"
-              type="email"
-              placeholder="jane@company.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="email"
-              required
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Button type="submit" size="lg" className="sm:min-w-44" disabled={isPending}>
-            {isPending ? "Joining..." : "Join waitlist"}
-          </Button>
-          <p className="text-sm text-muted-foreground">
-            We only email for product updates and access invites.
-          </p>
-        </div>
-      </form>
     </div>
   );
 }
