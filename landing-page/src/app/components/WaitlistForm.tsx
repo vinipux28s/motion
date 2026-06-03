@@ -1,20 +1,15 @@
 import { FormEvent, useEffect, useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { getWaitlistStats, joinWaitlist } from "../lib/waitlist";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 
-type Status =
-  | { kind: "idle" }
-  | { kind: "success"; message: string }
-  | { kind: "error"; message: string };
-
 export function WaitlistForm() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [subscriberCount, setSubscriberCount] = useState<number | null>(null);
-  const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -39,7 +34,6 @@ export function WaitlistForm() {
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setStatus({ kind: "idle" });
 
     startTransition(async () => {
       try {
@@ -51,24 +45,20 @@ export function WaitlistForm() {
 
         setSubscriberCount(response.subscriberCount);
 
-        setStatus({
-          kind: "success",
-          message: response.alreadyJoined
+        toast.success(
+          response.alreadyJoined
             ? "You're already enrolled in the waitlist."
             : response.confirmationEmailSent
               ? "You're on the waitlist. Check your inbox for a confirmation email."
               : "You're on the waitlist. We saved your spot, but the confirmation email could not be sent right now.",
-        });
+        );
 
         if (!response.alreadyJoined) {
           setName("");
           setEmail("");
         }
       } catch (error) {
-        setStatus({
-          kind: "error",
-          message: error instanceof Error ? error.message : "Unable to join the waitlist right now.",
-        });
+        toast.error(error instanceof Error ? error.message : "Unable to join the waitlist right now.");
       }
     });
   }
@@ -124,18 +114,6 @@ export function WaitlistForm() {
             We only email for product updates and access invites.
           </p>
         </div>
-
-        {status.kind !== "idle" ? (
-          <div
-            className={
-              status.kind === "success"
-                ? "rounded-xl border border-emerald-500/20 bg-emerald-500/8 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300"
-                : "rounded-xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
-            }
-          >
-            {status.message}
-          </div>
-        ) : null}
       </form>
     </div>
   );

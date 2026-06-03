@@ -74,7 +74,9 @@ export default function App() {
                   See the stack
                 </a>
                 <a
-                  href="#"
+                  href="https://github.com/vinipux28/motion"
+                  target="_blank"
+                  rel="noreferrer"
                   className="px-6 py-3 border border-border rounded-lg font-medium hover:bg-secondary transition-all hover:shadow-md"
                 >
                   View on GitHub
@@ -284,7 +286,9 @@ export default function App() {
                 Join the waitlist
               </a>
               <a
-                href="#"
+                href="https://github.com/vinipux28/motion"
+                target="_blank"
+                rel="noreferrer"
                 className="px-7 py-3.5 bg-accent text-accent-foreground rounded-lg font-medium hover:opacity-90 transition-all hover:shadow-lg w-full sm:w-auto"
               >
                 View documentation
