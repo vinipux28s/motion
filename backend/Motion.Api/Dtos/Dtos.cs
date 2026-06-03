@@ -1,7 +1,5 @@
 namespace Motion.Api.Dtos;
 
-// ── Block DTOs ──────────────────────────────────────────────────
-
 public sealed record BlockDto(
     Guid Id,
     Guid? ParentId,
@@ -29,8 +27,6 @@ public sealed record MoveBlockRequest(
     Guid NewParentId,
     int Position);
 
-// ── Workspace DTOs ──────────────────────────────────────────────
-
 public sealed record WorkspaceDto(
     Guid Id,
     string Name,
@@ -39,21 +35,30 @@ public sealed record WorkspaceDto(
 
 public sealed record CreateWorkspaceRequest(string Name);
 
-// ── Sync DTOs ───────────────────────────────────────────────────
+public sealed record JoinWaitlistRequest(
+    string Email,
+    string? Name,
+    string? Source);
 
-/// <summary>
-/// A CRDT state-vector update sent over SignalR.
-/// BlockId and ClientId as strings for flexibility with JS clients.
-/// YjsUpdate is a base64-encoded byte array (System.Text.Json handles this natively).
-/// </summary>
+public sealed record WaitlistEnrollmentDto(
+    Guid Id,
+    string Email,
+    string? Name,
+    string Source,
+    string Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ConfirmationEmailSentAt);
+
+public sealed record JoinWaitlistResponse(
+    WaitlistEnrollmentDto Enrollment,
+    bool AlreadyJoined,
+    bool ConfirmationEmailSent);
+
 public sealed record SyncUpdate(
     Guid BlockId,
     byte[] YjsUpdate,
     string ClientId);
 
-/// <summary>
-/// Awareness info for collaborative cursors / presence.
-/// </summary>
 public sealed record AwarenessUpdate(
     Guid UserId,
     string DisplayName,

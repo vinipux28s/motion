@@ -4,6 +4,7 @@ import { FeatureShowcase } from "./components/FeatureShowcase";
 import { ProductMockup } from "./components/ProductMockup";
 import { ArchitectureDiagram } from "./components/ArchitectureDiagram";
 import { ThemeToggle } from "./components/ThemeToggle";
+import { WaitlistForm } from "./components/WaitlistForm";
 
 export default function App() {
   return (
@@ -36,9 +37,12 @@ export default function App() {
           </div>
           <div className="flex items-center gap-3">
             <ThemeToggle />
-            <button className="px-5 py-2 bg-accent text-accent-foreground rounded-lg text-sm font-medium hover:opacity-90 transition-opacity shadow-sm">
-              Get started
-            </button>
+            <a
+              href="#waitlist"
+              className="px-5 py-2 bg-accent text-accent-foreground rounded-lg text-sm font-medium hover:opacity-90 transition-opacity shadow-sm"
+            >
+              Join waitlist
+            </a>
           </div>
         </div>
       </nav>
@@ -57,13 +61,26 @@ export default function App() {
                 Fast like a native app, collaborative like the cloud. Motion delivers zero-latency editing with seamless real-time sync.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-                <button className="px-6 py-3 bg-primary text-primary-foreground rounded-lg font-medium hover:opacity-90 transition-all hover:shadow-lg shadow-primary/20">
-                  Download for Mac
-                </button>
-                <button className="px-6 py-3 border border-border rounded-lg font-medium hover:bg-secondary transition-all hover:shadow-md">
+                <a
+                  href="#waitlist"
+                  className="px-6 py-3 bg-primary text-primary-foreground rounded-lg font-medium hover:opacity-90 transition-all hover:shadow-lg shadow-primary/20"
+                >
+                  Join the waitlist
+                </a>
+                <a
+                  href="#architecture"
+                  className="px-6 py-3 border border-border rounded-lg font-medium hover:bg-secondary transition-all hover:shadow-md"
+                >
+                  See the stack
+                </a>
+                <a
+                  href="#"
+                  className="px-6 py-3 border border-border rounded-lg font-medium hover:bg-secondary transition-all hover:shadow-md"
+                >
                   View on GitHub
-                </button>
+                </a>
               </div>
+              <WaitlistForm />
               <FeatureShowcase />
             </div>
           </AnimatedSection>
@@ -260,12 +277,18 @@ export default function App() {
               Join developers building with Motion's hybrid architecture. Native speed meets cloud collaboration.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <button className="px-7 py-3.5 bg-primary text-primary-foreground rounded-lg font-medium hover:opacity-90 transition-all hover:shadow-lg w-full sm:w-auto">
-                Download for Mac
-              </button>
-              <button className="px-7 py-3.5 bg-accent text-accent-foreground rounded-lg font-medium hover:opacity-90 transition-all hover:shadow-lg w-full sm:w-auto">
+              <a
+                href="#waitlist"
+                className="px-7 py-3.5 bg-primary text-primary-foreground rounded-lg font-medium hover:opacity-90 transition-all hover:shadow-lg w-full sm:w-auto"
+              >
+                Join the waitlist
+              </a>
+              <a
+                href="#"
+                className="px-7 py-3.5 bg-accent text-accent-foreground rounded-lg font-medium hover:opacity-90 transition-all hover:shadow-lg w-full sm:w-auto"
+              >
                 View documentation
-              </button>
+              </a>
             </div>
           </AnimatedSection>
         </div>

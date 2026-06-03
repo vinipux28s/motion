@@ -9,6 +9,16 @@ This folder contains the Figma-generated landing page as a standalone Vite + Rea
 
 ## Run Locally
 
+The waitlist form calls `backend/Motion.Api`, so run both the API and the landing page.
+
+1. Start the backend:
+
+```powershell
+dotnet run --project backend/Motion.Api/Motion.Api.csproj
+```
+
+2. In a second terminal, start the landing page:
+
 From the repo root:
 
 ```powershell
@@ -20,6 +30,21 @@ npm run dev
 Vite will print a local URL, usually `http://localhost:5173`.
 
 The page now supports light and dark theme switching from the top navigation and also respects the system theme by default.
+The waitlist form expects `VITE_API_URL` to point to the API. The default in `.env.example` is `http://localhost:5186`.
+
+## Waitlist Email Setup
+
+To send confirmation emails, configure these variables in your local `.env`:
+
+```env
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=587
+SMTP_USERNAME=resend
+SMTP_PASSWORD=your_smtp_password
+WAITLIST_FROM_ADDRESS=hello@motion.app
+```
+
+Without valid SMTP settings, the backend will still save waitlist entries, but confirmation email delivery will fail.
 
 ## Build For Production
 

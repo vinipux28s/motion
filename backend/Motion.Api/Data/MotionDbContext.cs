@@ -12,6 +12,7 @@ public class MotionDbContext : DbContext
     public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<Asset> Assets => Set<Asset>();
+    public DbSet<WaitlistEntry> WaitlistEntries => Set<WaitlistEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,6 +53,14 @@ public class MotionDbContext : DbContext
         {
             a.HasIndex(x => x.BlockId);
             a.HasIndex(x => x.WorkspaceId);
+        });
+
+        modelBuilder.Entity<WaitlistEntry>(entry =>
+        {
+            entry.HasIndex(x => x.NormalizedEmail).IsUnique();
+            entry.HasIndex(x => x.CreatedAt);
+            entry.Property(x => x.Status).HasDefaultValue("enrolled");
+            entry.Property(x => x.Source).HasDefaultValue("landing-page");
         });
     }
 }
