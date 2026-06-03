@@ -7,13 +7,18 @@ namespace Motion.Api.Services;
 
 public sealed class ResendWaitlistEmailService(
     IResend resend,
-    IOptions<ResendOptions> resendOptions) : IWaitlistEmailService
+    IOptions<ResendOptions> resendOptions,
+    ILogger<ResendWaitlistEmailService> logger) : IWaitlistEmailService
 {
     private readonly ResendOptions _resendOptions = resendOptions.Value;
 
-    public async Task SendEnrollmentConfirmationAsync(WaitlistEntry entry, CancellationToken cancellationToken)
+    public async Task<bool> SendEnrollmentConfirmationAsync(WaitlistEntry entry, CancellationToken cancellationToken)
     {
-        ValidateOptions();
+        if (!_resendOptions.HasUsableConfiguration())
+        {
+            logger.LogWarning("Skipping waitlist confirmation email because Resend configuration is incomplete.");
+            return false;
+        }
 
         var message = new EmailMessage
         {
@@ -25,15 +30,37 @@ public sealed class ResendWaitlistEmailService(
 
         message.To.Add(entry.Email);
 
-        await resend.EmailSendAsync(message, cancellationToken: cancellationToken);
+        try
+        {
+            await resend.EmailSendAsync(message, cancellationToken: cancellationToken);
+            return true;
+        }
+        catch (ResendException ex) when (IsInvalidApiKey(ex))
+        {
+            logger.LogWarning(ex, "Skipping waitlist confirmation email because the configured Resend API key is invalid.");
+            return false;
+        }
+        catch (ResendException ex)
+        {
+            logger.LogWarning(ex, "Skipping waitlist confirmation email because Resend rejected the request.");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Skipping waitlist confirmation email because an unexpected email delivery error occurred.");
+            return false;
+        }
     }
 
-    private void ValidateOptions()
+    private static bool IsInvalidApiKey(ResendException ex)
     {
-        if (string.IsNullOrWhiteSpace(_resendOptions.FromAddress))
+        if (ex.Message.Contains("API key is invalid", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("API key", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("Resend settings are incomplete. Configure Resend:FromAddress.");
+            return true;
         }
+
+        return ex.InnerException?.Message.Contains("API key is invalid", StringComparison.OrdinalIgnoreCase) == true;
     }
 
     private string FormatFromAddress() =>

@@ -77,10 +77,12 @@ public static class WaitlistEndpoints
 
                 try
                 {
-                    await emailService.SendEnrollmentConfirmationAsync(entry, ct);
-                    entry.ConfirmationEmailSentAt = DateTimeOffset.UtcNow;
-                    entry.UpdatedAt = DateTimeOffset.UtcNow;
-                    confirmationEmailSent = true;
+                    confirmationEmailSent = await emailService.SendEnrollmentConfirmationAsync(entry, ct);
+                    if (confirmationEmailSent)
+                    {
+                        entry.ConfirmationEmailSentAt = DateTimeOffset.UtcNow;
+                        entry.UpdatedAt = DateTimeOffset.UtcNow;
+                    }
                 }
                 catch (Exception ex)
                 {

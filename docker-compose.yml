@@ -12,7 +12,7 @@ services:
       - Storage__AccessKeyId=${STORAGE_ACCESS_KEY_ID:-}
       - Storage__SecretAccessKey=${STORAGE_SECRET_ACCESS_KEY:-}
       - Storage__BucketName=${STORAGE_BUCKET_NAME:-motion-assets}
-      - Resend__ApiKey=${RESEND_API_KEY:-}
+      - Resend__ApiToken=${RESEND_API_KEY:-}
       - Resend__FromAddress=${WAITLIST_FROM_ADDRESS:-}
       - Resend__FromName=${WAITLIST_FROM_NAME:-Motion}
     networks:

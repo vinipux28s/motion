@@ -4,5 +4,5 @@ namespace Motion.Api.Services;
 
 public interface IWaitlistEmailService
 {
-    Task SendEnrollmentConfirmationAsync(WaitlistEntry entry, CancellationToken cancellationToken);
+    Task<bool> SendEnrollmentConfirmationAsync(WaitlistEntry entry, CancellationToken cancellationToken);
 }
