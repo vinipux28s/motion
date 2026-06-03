@@ -7,7 +7,7 @@ services:
     ports:
       - "5000:8080"
     environment:
-      - ConnectionStrings__DefaultConnection=Host=central-db;Database=motion_db;Username=postgres;Password=YourSuperSecureMasterPassword
+      - ConnectionStrings__DefaultConnection=${DATABASE_URL:-}
       - Storage__Endpoint=${STORAGE_ENDPOINT:-}
       - Storage__AccessKeyId=${STORAGE_ACCESS_KEY_ID:-}
       - Storage__SecretAccessKey=${STORAGE_SECRET_ACCESS_KEY:-}
