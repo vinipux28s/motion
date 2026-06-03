@@ -1,6 +1,6 @@
-import { FormEvent, useState, useTransition } from "react";
+import { FormEvent, useEffect, useState, useTransition } from "react";
 
-import { joinWaitlist } from "../lib/waitlist";
+import { getWaitlistStats, joinWaitlist } from "../lib/waitlist";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -13,8 +13,29 @@ type Status =
 export function WaitlistForm() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [subscriberCount, setSubscriberCount] = useState<number | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    let cancelled = false;
+
+    getWaitlistStats()
+      .then((response) => {
+        if (!cancelled) {
+          setSubscriberCount(response.subscriberCount);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSubscriberCount(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,12 +49,12 @@ export function WaitlistForm() {
           source: "landing-page-hero",
         });
 
+        setSubscriberCount(response.subscriberCount);
+
         setStatus({
           kind: "success",
           message: response.alreadyJoined
-            ? response.confirmationEmailSent
-              ? "You're already on the waitlist. We sent the confirmation again."
-              : "You're already on the waitlist. We could not resend the confirmation email right now."
+            ? "You're already enrolled in the waitlist."
             : response.confirmationEmailSent
               ? "You're on the waitlist. Check your inbox for a confirmation email."
               : "You're on the waitlist. We saved your spot, but the confirmation email could not be sent right now.",
@@ -53,13 +74,18 @@ export function WaitlistForm() {
   }
 
   return (
-    <div id="waitlist" className="mx-auto mt-10 max-w-2xl rounded-2xl border border-border bg-card/80 p-6 text-left shadow-lg shadow-black/5 backdrop-blur-sm">
+    <div id="waitlist" className="scroll-mt-28 mx-auto mt-10 max-w-2xl rounded-2xl border border-border bg-card/80 p-6 text-left shadow-lg shadow-black/5 backdrop-blur-sm md:scroll-mt-32">
       <div className="mb-6">
         <p className="text-sm font-medium uppercase tracking-[0.18em] text-accent">Waitlist</p>
         <h3 className="mt-3 text-2xl font-semibold tracking-tight">Get early access to Motion</h3>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
           Join the list for launch updates, product previews, and the first invite wave.
         </p>
+        {subscriberCount !== null ? (
+          <p className="mt-3 text-sm font-medium text-foreground">
+            {new Intl.NumberFormat().format(subscriberCount)} people already joined.
+          </p>
+        ) : null}
       </div>
 
       <form className="space-y-4" onSubmit={onSubmit}>

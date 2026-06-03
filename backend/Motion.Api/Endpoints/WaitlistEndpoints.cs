@@ -13,6 +13,13 @@ public static class WaitlistEndpoints
     {
         var group = routes.MapGroup("/api/waitlist").WithTags("Waitlist");
 
+        group.MapGet("/stats", async (MotionDbContext db, CancellationToken ct) =>
+        {
+            var subscriberCount = await db.WaitlistEntries.CountAsync(ct);
+            return Results.Ok(new WaitlistStatsResponse(subscriberCount));
+        })
+        .WithName("GetWaitlistStats");
+
         group.MapPost("/", async (
             MotionDbContext db,
             IWaitlistEmailService emailService,
@@ -53,6 +60,7 @@ public static class WaitlistEndpoints
                 .SingleOrDefaultAsync(x => x.NormalizedEmail == normalizedEmail, ct);
 
             var alreadyJoined = entry is not null;
+            var confirmationEmailSent = false;
 
             if (entry is null)
             {
@@ -66,34 +74,28 @@ public static class WaitlistEndpoints
                 };
 
                 db.WaitlistEntries.Add(entry);
-            }
-            else
-            {
-                entry.Name = trimmedName ?? entry.Name;
-                entry.Source = source;
-                entry.UpdatedAt = DateTimeOffset.UtcNow;
-            }
 
-            var confirmationEmailSent = false;
-
-            try
-            {
-                await emailService.SendEnrollmentConfirmationAsync(entry, ct);
-                entry.ConfirmationEmailSentAt = DateTimeOffset.UtcNow;
-                entry.UpdatedAt = DateTimeOffset.UtcNow;
-                confirmationEmailSent = true;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Failed to send waitlist confirmation to {Email}", normalizedEmail);
+                try
+                {
+                    await emailService.SendEnrollmentConfirmationAsync(entry, ct);
+                    entry.ConfirmationEmailSentAt = DateTimeOffset.UtcNow;
+                    entry.UpdatedAt = DateTimeOffset.UtcNow;
+                    confirmationEmailSent = true;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Failed to send waitlist confirmation to {Email}", normalizedEmail);
+                }
             }
 
             await db.SaveChangesAsync(ct);
+            var subscriberCount = await db.WaitlistEntries.CountAsync(ct);
 
             var response = new JoinWaitlistResponse(
                 ToDto(entry),
                 alreadyJoined,
-                confirmationEmailSent);
+                confirmationEmailSent,
+                subscriberCount);
 
             return alreadyJoined ? Results.Ok(response) : Results.Created($"/api/waitlist/{entry.Id}", response);
         })

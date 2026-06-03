@@ -52,7 +52,11 @@ public sealed record WaitlistEnrollmentDto(
 public sealed record JoinWaitlistResponse(
     WaitlistEnrollmentDto Enrollment,
     bool AlreadyJoined,
-    bool ConfirmationEmailSent);
+    bool ConfirmationEmailSent,
+    int SubscriberCount);
+
+public sealed record WaitlistStatsResponse(
+    int SubscriberCount);
 
 public sealed record SyncUpdate(
     Guid BlockId,

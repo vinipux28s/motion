@@ -16,6 +16,11 @@ export type JoinWaitlistResponse = {
   };
   alreadyJoined: boolean;
   confirmationEmailSent: boolean;
+  subscriberCount: number;
+};
+
+export type WaitlistStatsResponse = {
+  subscriberCount: number;
 };
 
 const apiBaseUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "http://localhost:5186";
@@ -46,6 +51,16 @@ export async function joinWaitlist(payload: JoinWaitlistPayload): Promise<JoinWa
   }
 
   return (await response.json()) as JoinWaitlistResponse;
+}
+
+export async function getWaitlistStats(): Promise<WaitlistStatsResponse> {
+  const response = await fetch(`${apiBaseUrl}/api/waitlist/stats`);
+
+  if (!response.ok) {
+    throw new Error("Unable to load waitlist stats right now.");
+  }
+
+  return (await response.json()) as WaitlistStatsResponse;
 }
 
 async function safeJson(response: Response) {
