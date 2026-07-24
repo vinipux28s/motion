@@ -1,0 +1,366 @@
+stages:
+  - prepare
+  - package
+  - deploy
+  - release
+
+workflow:
+  auto_cancel:
+    on_new_commit: conservative
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG =~ /^v/
+
+# Runner must expose the host Docker socket (no DinD).
+# config.toml: volumes = ["/var/run/docker.sock:/var/run/docker.sock"]
+# Package+deploy keep images local (no registry) — pin one VM runner, e.g. tags: [motion-vm]
+.docker:
+  image: docker:24-cli
+  # tags: [motion-vm]
+
+.branch-only:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+
+.tag-only:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+
+# ==========================================
+# STAGE 1: PREPARE DYNAMIC VARIABLES
+# ==========================================
+prepare-vars:
+  extends: .branch-only
+  stage: prepare
+  image: alpine:latest
+  script:
+    - |
+      set -eu
+
+      ROOT_DOMAIN="oleksandr-vinichenko.xyz"
+      IMAGE_TAG="${CI_COMMIT_REF_SLUG}-${CI_COMMIT_SHORT_SHA}"
+
+      if [ "$CI_COMMIT_REF_SLUG" = "main" ] || [ "$CI_COMMIT_REF_SLUG" = "master" ]; then
+        ENV_NAME="production"
+        STACK_NAME="motion-prod"
+        DB_NAME="motion_prod"
+        DOM_FRONT="motion.${ROOT_DOMAIN}"
+        DOM_API="api.motion.${ROOT_DOMAIN}"
+      else
+        ENV_NAME="preview"
+        CLEAN_SLUG=$(printf '%s' "$CI_COMMIT_REF_SLUG" | tr '_' '-' | cut -c1-20)
+        DB_SLUG=$(printf '%s' "$CLEAN_SLUG" | tr '-' '_')
+        STACK_NAME="motion-${CLEAN_SLUG}"
+        DB_NAME="motion_preview_${DB_SLUG}"
+        DOM_FRONT="${CLEAN_SLUG}.motion.${ROOT_DOMAIN}"
+        DOM_API="${CLEAN_SLUG}-api.motion.${ROOT_DOMAIN}"
+      fi
+
+      cat > vars.env <<EOF
+      ENV_NAME=${ENV_NAME}
+      STACK_NAME=${STACK_NAME}
+      DB_NAME=${DB_NAME}
+      DOM_FRONT=${DOM_FRONT}
+      DOM_API=${DOM_API}
+      IMAGE_TAG=${IMAGE_TAG}
+      EOF
+
+      # Strip leading spaces YAML left in the heredoc body
+      sed -i 's/^[[:space:]]*//' vars.env
+
+      echo "=== PIPELINE VARIABLES ==="
+      cat vars.env
+  artifacts:
+    reports:
+      dotenv: vars.env
+
+# ==========================================
+# STAGE 2: BUILD CONTAINERS (local Docker)
+# ==========================================
+package-api:
+  extends:
+    - .docker
+    - .branch-only
+  stage: package
+  interruptible: true
+  needs:
+    - job: prepare-vars
+  script:
+    - docker build -t "motion/api:${IMAGE_TAG}" -t "motion/api:${CI_COMMIT_REF_SLUG}" ./backend
+
+package-landing-page:
+  extends:
+    - .docker
+    - .branch-only
+  stage: package
+  interruptible: true
+  needs:
+    - job: prepare-vars
+  script:
+    - docker build
+      --build-arg "VITE_API_URL=https://${DOM_API}"
+      -t "motion/landing-page:${IMAGE_TAG}"
+      -t "motion/landing-page:${CI_COMMIT_REF_SLUG}"
+      ./landing-page
+
+# ==========================================
+# STAGE 3: DEPLOY ON THE SAME VM
+# ==========================================
+.deploy-script: &deploy-script
+  - |
+    set -eu
+    mkdir -p deploy-out
+
+    if [ "${ENV_NAME}" != "production" ]; then
+      echo "Preview (${ENV_NAME}): low-memory .NET + basic auth"
+      DOTNET_GC_SERVER=0
+      DOTNET_DIAGNOSTICS=0
+      DOTNET_INVARIANT=1
+      ESCAPED_HASH=$(printf '%s' "${PREVIEW_AUTH_HASH:-}" | sed 's/\$/\$\$/g')
+      USER_NAME="${PREVIEW_AUTH_USER:-preview}"
+      AUTH_LABELS=$(printf '\n            caddy.basic_auth.%s: "%s"' "$USER_NAME" "$ESCAPED_HASH")
+    else
+      echo "Production: full-performance .NET"
+      DOTNET_GC_SERVER=1
+      DOTNET_DIAGNOSTICS=1
+      DOTNET_INVARIANT=0
+      AUTH_LABELS=""
+    fi
+
+    # printf avoids heredoc/$ pitfalls in secret values
+    {
+      printf 'ASPNETCORE_ENVIRONMENT=%s\n' "Production"
+      printf 'ASPNETCORE_URLS=%s\n' "http://+:8080"
+      printf 'DOTNET_gcServer=%s\n' "$DOTNET_GC_SERVER"
+      printf 'DOTNET_EnableDiagnostics=%s\n' "$DOTNET_DIAGNOSTICS"
+      printf 'DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=%s\n' "$DOTNET_INVARIANT"
+      printf 'ConnectionStrings__DefaultConnection=%s\n' "Host=central-db;Database=${DB_NAME};Username=postgres;Password=${CENTRAL_DB_PASSWORD}"
+      printf 'Storage__Endpoint=%s\n' "${STORAGE_ENDPOINT:-}"
+      printf 'Storage__AccessKeyId=%s\n' "${STORAGE_ACCESS_KEY_ID:-}"
+      printf 'Storage__SecretAccessKey=%s\n' "${STORAGE_SECRET_ACCESS_KEY:-}"
+      printf 'Storage__BucketName=%s\n' "${STORAGE_BUCKET_NAME:-motion-assets}"
+      printf 'Resend__ApiToken=%s\n' "${RESEND_API_KEY:-}"
+      printf 'Resend__FromAddress=%s\n' "${WAITLIST_FROM_ADDRESS:-}"
+      printf 'Resend__FromName=%s\n' "${WAITLIST_FROM_NAME:-Motion}"
+    } > deploy-out/.env
+
+    # Indent matches the script block; GitLab/YAML strips the common leading spaces.
+    cat > deploy-out/docker-compose.yml <<COMPOSEFILE
+    services:
+      api:
+        image: motion/api:${IMAGE_TAG}
+        container_name: ${STACK_NAME}-api
+        restart: always
+        env_file: .env
+        networks:
+          - shared-network
+        labels:
+          caddy: ${DOM_API}
+          caddy.reverse_proxy: ":8080"
+
+      landing-page:
+        image: motion/landing-page:${IMAGE_TAG}
+        container_name: ${STACK_NAME}-landing-page
+        restart: always
+        networks:
+          - shared-network
+        labels:
+          caddy: ${DOM_FRONT}
+          caddy.reverse_proxy: ":80"${AUTH_LABELS}
+
+    networks:
+      shared-network:
+        external: true
+    COMPOSEFILE
+
+    deploy_dir="${HOME}/apps/${STACK_NAME}"
+    mkdir -p "$deploy_dir"
+    cp deploy-out/.env deploy-out/docker-compose.yml "$deploy_dir/"
+    cd "$deploy_dir"
+
+    if ! docker exec central-db psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1; then
+      docker exec central-db psql -U postgres -c "CREATE DATABASE ${DB_NAME};"
+    fi
+
+    docker compose -p "${STACK_NAME}" up -d
+    docker compose -p "${STACK_NAME}" ps
+    docker image prune -f
+
+    echo "=========================================="
+    echo " Motion Deployed: ${STACK_NAME}"
+    echo "  Landing Page → https://${DOM_FRONT}"
+    echo "  Backend API  → https://${DOM_API}"
+    echo "=========================================="
+
+deploy-production:
+  extends:
+    - .docker
+  stage: deploy
+  resource_group: $STACK_NAME
+  needs:
+    - job: prepare-vars
+    - job: package-api
+    - job: package-landing-page
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^(main|master)$/
+  environment:
+    name: production
+    url: https://$DOM_FRONT
+  script: *deploy-script
+
+deploy-preview:
+  extends:
+    - .docker
+  stage: deploy
+  resource_group: $STACK_NAME
+  needs:
+    - job: prepare-vars
+    - job: package-api
+    - job: package-landing-page
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^(main|master)$/
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+  environment:
+    name: preview/$CI_COMMIT_REF_SLUG
+    url: https://$DOM_FRONT
+    on_stop: stop-preview
+    auto_stop_in: 1 week
+  script: *deploy-script
+
+stop-preview:
+  extends:
+    - .docker
+  stage: deploy
+  resource_group: $STACK_NAME
+  needs:
+    - job: prepare-vars
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^(main|master)$/
+      when: never
+    - if: $CI_COMMIT_BRANCH
+      when: manual
+  environment:
+    name: preview/$CI_COMMIT_REF_SLUG
+    action: stop
+  script:
+    - |
+      set -eu
+      deploy_dir="${HOME}/apps/${STACK_NAME}"
+      if [ -d "$deploy_dir" ]; then
+        cd "$deploy_dir"
+        docker compose -p "${STACK_NAME}" down --remove-orphans || true
+      fi
+      docker exec central-db psql -U postgres -c "DROP DATABASE IF EXISTS ${DB_NAME};" || true
+      rm -rf "$deploy_dir"
+      echo "Stopped preview ${STACK_NAME}"
+
+# ==========================================
+# STAGE 4: TAURI DESKTOP RELEASES (tag v*)
+# Mirrors GitHub matrix UX → GitLab Releases page
+# ==========================================
+.release-tauri:
+  extends: .tag-only
+  stage: release
+  artifacts:
+    paths:
+      - release-assets/
+    expire_in: 14 days
+
+release-tauri-linux:
+  extends: .release-tauri
+  image: node:20
+  script:
+    - apt-get update
+    - apt-get install -y
+      libwebkit2gtk-4.1-dev
+      libappindicator3-dev
+      librsvg2-dev
+      patchelf
+      curl
+      build-essential
+      libssl-dev
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    - . "$HOME/.cargo/env"
+    - cd frontend
+    - npm ci
+    - npm run tauri build
+    - mkdir -p ../release-assets
+    - |
+      find src-tauri/target/release/bundle -type f \
+        \( -name '*.deb' -o -name '*.AppImage' -o -name '*.rpm' \) \
+        -exec cp -v {} ../release-assets/ \;
+      test -n "$(ls -A ../release-assets)"
+
+release-tauri-windows:
+  extends: .release-tauri
+  tags:
+    - saas-windows-medium-amd64
+  script:
+    - |
+      Invoke-WebRequest -Uri https://win.rustup.rs/x86_64 -OutFile rustup-init.exe
+      .\rustup-init.exe -y
+      $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
+      if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        choco install nodejs-lts -y
+        $env:Path = "C:\Program Files\nodejs;$env:Path"
+      }
+      Set-Location frontend
+      npm ci
+      npm run tauri build
+      New-Item -ItemType Directory -Force -Path ..\release-assets | Out-Null
+      Get-ChildItem -Path src-tauri\target\release\bundle -Recurse -Include *.msi,*.exe |
+        Copy-Item -Destination ..\release-assets\ -Verbose
+      if (-not (Get-ChildItem ..\release-assets)) { throw "No Windows release assets" }
+
+release-tauri-macos:
+  extends: .release-tauri
+  tags:
+    - saas-macos-medium-m1
+  script:
+    - |
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+      . "$HOME/.cargo/env"
+      if ! command -v node >/dev/null; then
+        brew install node@20
+        brew link --overwrite --force node@20
+      fi
+      cd frontend
+      npm ci
+      npm run tauri build
+      mkdir -p ../release-assets
+      find src-tauri/target/release/bundle -type f \
+        \( -name '*.dmg' -o -name '*.app.tar.gz' \) \
+        -exec cp -v {} ../release-assets/ \;
+      test -n "$(ls -A ../release-assets)"
+
+# Collect platform artifacts into one downloadable GitLab Release
+# (Project → Releases — same download UX as GitHub Releases)
+publish-tauri-release:
+  extends: .tag-only
+  stage: release
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  needs:
+    - job: release-tauri-linux
+      artifacts: true
+    - job: release-tauri-windows
+      artifacts: true
+    - job: release-tauri-macos
+      artifacts: true
+  script:
+    - |
+      set -eu
+      ls -la release-assets/
+      test -n "$(ls -A release-assets)"
+      NOTES="Motion desktop ${CI_COMMIT_TAG}
+
+      Download the installer for your OS from the assets below."
+      glab release create "${CI_COMMIT_TAG}" \
+        --name "Motion ${CI_COMMIT_TAG}" \
+        --notes "${NOTES}" \
+        release-assets/*
