@@ -2,31 +2,60 @@ stages:
   - prepare
   - package
   - deploy
+  - cleanup
   - release
 
+variables:
+  ROOT_DOMAIN: "oleksandr-vinichenko.xyz"
+  DOCKER_DRIVER: overlay2
+  DOCKER_BUILDKIT: "1"
+  # Host socket — never DinD (docker:* images default to tcp://docker:2375)
+  DOCKER_HOST: unix:///var/run/docker.sock
+  DOCKER_TLS_CERTDIR: ""
+
+# Exactly one pipeline per push: MR when open; always branch on default; tags for releases
 workflow:
   auto_cancel:
     on_new_commit: conservative
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "master"
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
       when: never
     - if: $CI_COMMIT_BRANCH
     - if: $CI_COMMIT_TAG =~ /^v/
 
-# Runner must expose the host Docker socket (no DinD).
-# config.toml: volumes = ["/var/run/docker.sock:/var/run/docker.sock"]
-# Package+deploy keep images local (no registry) — pin one VM runner, e.g. tags: [motion-vm]
-.docker:
-  image: docker:24-cli
-  # tags: [motion-vm]
+.app-paths: &app-paths
+  - backend/**/*
+  - landing-page/**/*
+  - .gitlab-ci.yml
+  - docker-compose*.yml
+  - "**/Dockerfile"
+  - .env.example
 
-.branch-only:
+.rules-app-code: &rules-app-code
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: *app-paths
     - if: $CI_COMMIT_BRANCH
+      changes: *app-paths
 
-.tag-only:
+.interruptible: &interruptible
+  interruptible: true
+
+.ssh-setup: &ssh-setup
+  before_script:
+    - apk add --no-cache openssh-client bash
+    - eval $(ssh-agent -s)
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - tr -d '\r' < "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+    - chmod 600 ~/.ssh/id_ed25519
+    - ssh-add ~/.ssh/id_ed25519
+    - ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
+
+.tag-only: &tag-only
   rules:
     - if: $CI_COMMIT_TAG =~ /^v/
 
@@ -34,238 +63,310 @@ workflow:
 # STAGE 1: PREPARE DYNAMIC VARIABLES
 # ==========================================
 prepare-vars:
-  extends: .branch-only
+  <<: [*rules-app-code, *interruptible]
   stage: prepare
   image: alpine:latest
   script:
+    - DB_SLUG=$(echo "$CI_COMMIT_REF_SLUG" | tr '-' '_')
     - |
-      set -eu
+      set -euo pipefail
+      BRANCH_NAME="${CI_COMMIT_BRANCH:-$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}"
+      PROJECT_NAME="${CI_PROJECT_NAME}"
+      BRANCH_SLUG="${CI_COMMIT_REF_SLUG}"
 
-      ROOT_DOMAIN="oleksandr-vinichenko.xyz"
-      IMAGE_TAG="${CI_COMMIT_REF_SLUG}-${CI_COMMIT_SHORT_SHA}"
+      echo "PROJECT_NAME=$PROJECT_NAME" >> deploy.env
+      echo "BRANCH_SLUG=$BRANCH_SLUG" >> deploy.env
+      echo "REMOTE_DIR=apps/${PROJECT_NAME}/${BRANCH_SLUG}" >> deploy.env
+      echo "STACK_NAME=${PROJECT_NAME}-${BRANCH_SLUG}" >> deploy.env
+      echo "IMAGE_TAG=${BRANCH_SLUG}" >> deploy.env
 
-      if [ "$CI_COMMIT_REF_SLUG" = "main" ] || [ "$CI_COMMIT_REF_SLUG" = "master" ]; then
-        ENV_NAME="production"
-        STACK_NAME="motion-prod"
-        DB_NAME="motion_prod"
-        DOM_FRONT="motion.${ROOT_DOMAIN}"
-        DOM_API="api.motion.${ROOT_DOMAIN}"
+      if [ "$BRANCH_NAME" = "main" ] || [ "$BRANCH_NAME" = "master" ]; then
+        echo "DB_NAME=motion_prod" >> deploy.env
+        echo "DOM_FRONT=motion.${ROOT_DOMAIN}" >> deploy.env
+        echo "DOM_API=api.motion.${ROOT_DOMAIN}" >> deploy.env
+        echo "ENV_NAME=production" >> deploy.env
       else
-        ENV_NAME="preview"
-        CLEAN_SLUG=$(printf '%s' "$CI_COMMIT_REF_SLUG" | tr '_' '-' | cut -c1-20)
-        DB_SLUG=$(printf '%s' "$CLEAN_SLUG" | tr '-' '_')
-        STACK_NAME="motion-${CLEAN_SLUG}"
-        DB_NAME="motion_preview_${DB_SLUG}"
-        DOM_FRONT="${CLEAN_SLUG}.motion.${ROOT_DOMAIN}"
-        DOM_API="${CLEAN_SLUG}-api.motion.${ROOT_DOMAIN}"
+        CLEAN_SLUG=$(printf '%s' "$BRANCH_SLUG" | cut -c1-20)
+        echo "DB_NAME=motion_preview_${DB_SLUG}" >> deploy.env
+        echo "DOM_FRONT=${CLEAN_SLUG}.motion.${ROOT_DOMAIN}" >> deploy.env
+        echo "DOM_API=${CLEAN_SLUG}-api.motion.${ROOT_DOMAIN}" >> deploy.env
+        echo "ENV_NAME=preview/${BRANCH_SLUG}" >> deploy.env
       fi
 
-      cat > vars.env <<EOF
-      ENV_NAME=${ENV_NAME}
-      STACK_NAME=${STACK_NAME}
-      DB_NAME=${DB_NAME}
-      DOM_FRONT=${DOM_FRONT}
-      DOM_API=${DOM_API}
-      IMAGE_TAG=${IMAGE_TAG}
-      EOF
-
-      # Strip leading spaces YAML left in the heredoc body
-      sed -i 's/^[[:space:]]*//' vars.env
-
       echo "=== PIPELINE VARIABLES ==="
-      cat vars.env
+      cat deploy.env
   artifacts:
     reports:
-      dotenv: vars.env
+      dotenv: deploy.env
 
 # ==========================================
-# STAGE 2: BUILD CONTAINERS (local Docker)
+# STAGE 2: BUILD & PUSH TO GITLAB REGISTRY
+# Host Docker socket only — never DinD
 # ==========================================
 package-api:
-  extends:
-    - .docker
-    - .branch-only
+  <<: [*rules-app-code, *interruptible]
   stage: package
-  interruptible: true
+  image: docker:27
   needs:
-    - job: prepare-vars
+    - prepare-vars
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
   script:
-    - docker build -t "motion/api:${IMAGE_TAG}" -t "motion/api:${CI_COMMIT_REF_SLUG}" ./backend
+    - docker build -t "$CI_REGISTRY_IMAGE/api:$IMAGE_TAG" ./backend
+    - docker push "$CI_REGISTRY_IMAGE/api:$IMAGE_TAG"
 
 package-landing-page:
-  extends:
-    - .docker
-    - .branch-only
+  <<: [*rules-app-code, *interruptible]
   stage: package
-  interruptible: true
+  image: docker:27
   needs:
-    - job: prepare-vars
+    - prepare-vars
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
   script:
-    - docker build
-      --build-arg "VITE_API_URL=https://${DOM_API}"
-      -t "motion/landing-page:${IMAGE_TAG}"
-      -t "motion/landing-page:${CI_COMMIT_REF_SLUG}"
-      ./landing-page
+    - |
+      set -euo pipefail
+      if [ -z "${DOM_API:-}" ]; then
+        echo "ERROR: DOM_API missing from prepare-vars"
+        exit 1
+      fi
+      echo "Building landing-page with VITE_API_URL=https://${DOM_API}"
+      docker build \
+        --build-arg "VITE_API_URL=https://${DOM_API}" \
+        -t "$CI_REGISTRY_IMAGE/landing-page:$IMAGE_TAG" \
+        ./landing-page
+    - docker push "$CI_REGISTRY_IMAGE/landing-page:$IMAGE_TAG"
 
 # ==========================================
-# STAGE 3: DEPLOY ON THE SAME VM
+# STAGE 3: DEPLOY VIA SSH
 # ==========================================
 .deploy-script: &deploy-script
-  - |
-    set -eu
-    mkdir -p deploy-out
-
-    if [ "${ENV_NAME}" != "production" ]; then
-      echo "Preview (${ENV_NAME}): low-memory .NET + basic auth"
-      DOTNET_GC_SERVER=0
-      DOTNET_DIAGNOSTICS=0
-      DOTNET_INVARIANT=1
-      ESCAPED_HASH=$(printf '%s' "${PREVIEW_AUTH_HASH:-}" | sed 's/\$/\$\$/g')
-      USER_NAME="${PREVIEW_AUTH_USER:-preview}"
-      AUTH_LABELS=$(printf '\n            caddy.basic_auth.%s: "%s"' "$USER_NAME" "$ESCAPED_HASH")
-    else
-      echo "Production: full-performance .NET"
-      DOTNET_GC_SERVER=1
-      DOTNET_DIAGNOSTICS=1
-      DOTNET_INVARIANT=0
-      AUTH_LABELS=""
-    fi
-
-    # printf avoids heredoc/$ pitfalls in secret values
-    {
-      printf 'ASPNETCORE_ENVIRONMENT=%s\n' "Production"
-      printf 'ASPNETCORE_URLS=%s\n' "http://+:8080"
-      printf 'DOTNET_gcServer=%s\n' "$DOTNET_GC_SERVER"
-      printf 'DOTNET_EnableDiagnostics=%s\n' "$DOTNET_DIAGNOSTICS"
-      printf 'DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=%s\n' "$DOTNET_INVARIANT"
-      printf 'ConnectionStrings__DefaultConnection=%s\n' "Host=central-db;Database=${DB_NAME};Username=postgres;Password=${CENTRAL_DB_PASSWORD}"
-      printf 'Storage__Endpoint=%s\n' "${STORAGE_ENDPOINT:-}"
-      printf 'Storage__AccessKeyId=%s\n' "${STORAGE_ACCESS_KEY_ID:-}"
-      printf 'Storage__SecretAccessKey=%s\n' "${STORAGE_SECRET_ACCESS_KEY:-}"
-      printf 'Storage__BucketName=%s\n' "${STORAGE_BUCKET_NAME:-motion-assets}"
-      printf 'Resend__ApiToken=%s\n' "${RESEND_API_KEY:-}"
-      printf 'Resend__FromAddress=%s\n' "${WAITLIST_FROM_ADDRESS:-}"
-      printf 'Resend__FromName=%s\n' "${WAITLIST_FROM_NAME:-Motion}"
-    } > deploy-out/.env
-
-    # Indent matches the script block; GitLab/YAML strips the common leading spaces.
-    cat > deploy-out/docker-compose.yml <<COMPOSEFILE
-    services:
-      api:
-        image: motion/api:${IMAGE_TAG}
-        container_name: ${STACK_NAME}-api
-        restart: always
-        env_file: .env
-        networks:
-          - shared-network
-        labels:
-          caddy: ${DOM_API}
-          caddy.reverse_proxy: ":8080"
-
-      landing-page:
-        image: motion/landing-page:${IMAGE_TAG}
-        container_name: ${STACK_NAME}-landing-page
-        restart: always
-        networks:
-          - shared-network
-        labels:
-          caddy: ${DOM_FRONT}
-          caddy.reverse_proxy: ":80"${AUTH_LABELS}
-
-    networks:
-      shared-network:
-        external: true
-    COMPOSEFILE
-
-    deploy_dir="${HOME}/apps/${STACK_NAME}"
-    mkdir -p "$deploy_dir"
-    cp deploy-out/.env deploy-out/docker-compose.yml "$deploy_dir/"
-    cd "$deploy_dir"
-
-    if ! docker exec central-db psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1; then
-      docker exec central-db psql -U postgres -c "CREATE DATABASE ${DB_NAME};"
-    fi
-
-    docker compose -p "${STACK_NAME}" up -d
-    docker compose -p "${STACK_NAME}" ps
-    docker image prune -f
-
-    echo "=========================================="
-    echo " Motion Deployed: ${STACK_NAME}"
-    echo "  Landing Page → https://${DOM_FRONT}"
-    echo "  Backend API  → https://${DOM_API}"
-    echo "=========================================="
-
-deploy-production:
-  extends:
-    - .docker
+  <<: *ssh-setup
   stage: deploy
-  resource_group: $STACK_NAME
+  image: alpine:latest
   needs:
     - job: prepare-vars
     - job: package-api
     - job: package-landing-page
+  script:
+    - |
+      set -euo pipefail
+      require() { [ -n "${1:-}" ] || { echo "ERROR: missing required var $2"; exit 1; }; }
+      require "${STACK_NAME:-}" STACK_NAME
+      require "${REMOTE_DIR:-}" REMOTE_DIR
+      require "${DB_NAME:-}" DB_NAME
+      require "${DOM_FRONT:-}" DOM_FRONT
+      require "${DOM_API:-}" DOM_API
+      require "${CENTRAL_DB_PASSWORD:-}" CENTRAL_DB_PASSWORD
+      require "${ENV_NAME:-}" ENV_NAME
+      require "${IMAGE_TAG:-}" IMAGE_TAG
+
+      AUTH_LABELS=""
+      if [ "${ENV_NAME}" != "production" ]; then
+        echo "Enabling Basic Auth for preview: ${ENV_NAME}"
+        ESCAPED_HASH=$(printf '%s' "${PREVIEW_AUTH_HASH:-}" | sed 's/\$/\$\$/g')
+        USER_NAME="${PREVIEW_AUTH_USER:-preview}"
+        AUTH_LABELS="
+            caddy.basic_auth.${USER_NAME}: \"${ESCAPED_HASH}\""
+      else
+        echo "Production — skipping Basic Auth"
+      fi
+
+      if [ -z "${APP_ENV_FILE:-}" ]; then
+        echo "ERROR: APP_ENV_FILE is unset."
+        echo "Add a GitLab CI/CD File variable named APP_ENV_FILE with production secrets."
+        exit 1
+      fi
+      if [ ! -f "$APP_ENV_FILE" ]; then
+        echo "ERROR: APP_ENV_FILE path does not exist: $APP_ENV_FILE"
+        exit 1
+      fi
+
+      mkdir -p deploy-out
+      tr -d '\r' < "$APP_ENV_FILE" > deploy-out/.env
+
+      for key in \
+        ASPNETCORE_ENVIRONMENT \
+        ASPNETCORE_URLS \
+        ConnectionStrings__DefaultConnection \
+        DOTNET_gcServer \
+        DOTNET_EnableDiagnostics \
+        DOTNET_SYSTEM_GLOBALIZATION_INVARIANT
+      do
+        grep -v "^${key}=" deploy-out/.env > deploy-out/.env.tmp || true
+        mv deploy-out/.env.tmp deploy-out/.env
+      done
+
+      if [ "${ENV_NAME}" != "production" ]; then
+        DOTNET_gcServer=0
+        DOTNET_EnableDiagnostics=0
+        DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+      else
+        DOTNET_gcServer=1
+        DOTNET_EnableDiagnostics=1
+        DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=0
+      fi
+
+      cat >> deploy-out/.env <<OVERRIDES
+      ASPNETCORE_ENVIRONMENT=Production
+      ASPNETCORE_URLS=http://+:8080
+      ConnectionStrings__DefaultConnection=Host=central-db;Database=${DB_NAME};Username=postgres;Password=${CENTRAL_DB_PASSWORD}
+      DOTNET_gcServer=${DOTNET_gcServer}
+      DOTNET_EnableDiagnostics=${DOTNET_EnableDiagnostics}
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=${DOTNET_SYSTEM_GLOBALIZATION_INVARIANT}
+      OVERRIDES
+      sed -i 's/^[[:space:]]*//' deploy-out/.env
+
+      for key in \
+        Storage__Endpoint \
+        Storage__AccessKeyId \
+        Storage__SecretAccessKey \
+        Storage__BucketName \
+        Resend__ApiToken \
+        Resend__FromAddress \
+        Resend__FromName
+      do
+        val=$(grep -E "^${key}=" deploy-out/.env | head -1 | cut -d= -f2- || true)
+        if [ -z "$val" ]; then
+          echo "ERROR: ${key} missing/empty in APP_ENV_FILE"
+          exit 1
+        fi
+      done
+
+      cat > deploy-out/docker-compose.yml <<COMPOSEFILE
+      services:
+        api:
+          image: ${CI_REGISTRY_IMAGE}/api:${IMAGE_TAG}
+          container_name: ${STACK_NAME}-api
+          restart: always
+          env_file: .env
+          networks:
+            - shared-network
+          logging:
+            driver: json-file
+            options:
+              max-size: "10m"
+              max-file: "3"
+          labels:
+            caddy: ${DOM_API}
+            caddy.reverse_proxy: "{{upstreams 8080}}"
+
+        landing-page:
+          image: ${CI_REGISTRY_IMAGE}/landing-page:${IMAGE_TAG}
+          container_name: ${STACK_NAME}-landing-page
+          restart: always
+          networks:
+            - shared-network
+          logging:
+            driver: json-file
+            options:
+              max-size: "10m"
+              max-file: "3"
+          labels:
+            caddy: ${DOM_FRONT}
+            caddy.reverse_proxy: "{{upstreams 80}}"${AUTH_LABELS}
+
+      networks:
+        shared-network:
+          external: true
+      COMPOSEFILE
+
+      remote="${SERVER_USER:-ubuntu}@${SERVER_HOST}"
+
+      ssh "$remote" "mkdir -p ~/${REMOTE_DIR}"
+      scp deploy-out/.env deploy-out/docker-compose.yml "${remote}:~/${REMOTE_DIR}/"
+
+      ssh "$remote" "bash -s" <<REMOTE
+      set -euo pipefail
+      cd ~/${REMOTE_DIR}
+
+      DB_EXISTS=\$(docker exec central-db psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" || true)
+      if [ "\$DB_EXISTS" != "1" ]; then
+        docker exec central-db psql -U postgres -c "CREATE DATABASE ${DB_NAME};"
+      else
+        echo "Database ${DB_NAME} already exists — skipping create"
+      fi
+
+      echo "${CI_REGISTRY_PASSWORD}" | docker login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" --password-stdin
+      docker compose -p "${STACK_NAME}" pull
+      docker compose -p "${STACK_NAME}" up -d --force-recreate
+      docker compose -p "${STACK_NAME}" ps
+      docker image prune -f
+      REMOTE
+    - |
+      echo ""
+      echo "=========================================="
+      echo " Deployed: $STACK_NAME"
+      echo " Path:     ~/$REMOTE_DIR"
+      echo "=========================================="
+      echo "  Landing Page → https://$DOM_FRONT"
+      echo "  Backend API  → https://$DOM_API"
+      echo "=========================================="
+
+deploy-production:
+  <<: *deploy-script
   rules:
-    - if: $CI_COMMIT_BRANCH =~ /^(main|master)$/
+    - if: ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "master")
+      changes: *app-paths
   environment:
     name: production
     url: https://$DOM_FRONT
-  script: *deploy-script
 
 deploy-preview:
-  extends:
-    - .docker
-  stage: deploy
-  resource_group: $STACK_NAME
-  needs:
-    - job: prepare-vars
-    - job: package-api
-    - job: package-landing-page
+  <<: [*deploy-script, *interruptible]
   rules:
-    - if: $CI_COMMIT_BRANCH =~ /^(main|master)$/
-      when: never
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_DRAFT == "true"
+      changes: *app-paths
+      when: manual
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && ($CI_MERGE_REQUEST_TITLE =~ /^Draft:/i || $CI_MERGE_REQUEST_TITLE =~ /^WIP:/i)
+      changes: *app-paths
+      when: manual
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "main" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "master" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != $CI_DEFAULT_BRANCH
+      changes: *app-paths
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "main" && $CI_COMMIT_BRANCH != "master" && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
+      changes: *app-paths
   environment:
     name: preview/$CI_COMMIT_REF_SLUG
     url: https://$DOM_FRONT
-    on_stop: stop-preview
-    auto_stop_in: 1 week
-  script: *deploy-script
+    on_stop: stop-environment
+    auto_stop_in: 7 days
 
-stop-preview:
-  extends:
-    - .docker
-  stage: deploy
-  resource_group: $STACK_NAME
-  needs:
-    - job: prepare-vars
+# ==========================================
+# STAGE 4: STOP PREVIEW
+# ==========================================
+stop-environment:
+  <<: *ssh-setup
+  stage: cleanup
+  image: alpine:latest
+  needs: []
   rules:
-    - if: $CI_COMMIT_BRANCH =~ /^(main|master)$/
-      when: never
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "main" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "master" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != $CI_DEFAULT_BRANCH
       when: manual
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "main" && $CI_COMMIT_BRANCH != "master" && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
+      when: manual
+  script:
+    - |
+      PROJECT_NAME="${CI_PROJECT_NAME}"
+      BRANCH_SLUG="${CI_COMMIT_REF_SLUG}"
+      STACK_NAME="${PROJECT_NAME}-${BRANCH_SLUG}"
+      REMOTE_DIR="apps/${PROJECT_NAME}/${BRANCH_SLUG}"
+      DB_NAME="motion_preview_$(echo "$BRANCH_SLUG" | tr '-' '_')"
+      ssh "${SERVER_USER:-ubuntu}@$SERVER_HOST" bash <<EOF
+      set -e
+      echo "Tearing down environment: $STACK_NAME ($REMOTE_DIR)..."
+      cd ~/$REMOTE_DIR && docker compose -p "$STACK_NAME" down -v || true
+      docker exec -i central-db psql -U postgres -c "DROP DATABASE IF EXISTS $DB_NAME;" || true
+      rm -rf ~/$REMOTE_DIR
+      EOF
   environment:
     name: preview/$CI_COMMIT_REF_SLUG
     action: stop
-  script:
-    - |
-      set -eu
-      deploy_dir="${HOME}/apps/${STACK_NAME}"
-      if [ -d "$deploy_dir" ]; then
-        cd "$deploy_dir"
-        docker compose -p "${STACK_NAME}" down --remove-orphans || true
-      fi
-      docker exec central-db psql -U postgres -c "DROP DATABASE IF EXISTS ${DB_NAME};" || true
-      rm -rf "$deploy_dir"
-      echo "Stopped preview ${STACK_NAME}"
 
 # ==========================================
-# STAGE 4: TAURI DESKTOP RELEASES (tag v*)
-# Mirrors GitHub matrix UX → GitLab Releases page
+# STAGE 5: TAURI DESKTOP RELEASES (tag v*)
 # ==========================================
 .release-tauri:
-  extends: .tag-only
+  <<: *tag-only
   stage: release
   artifacts:
     paths:
@@ -339,10 +440,8 @@ release-tauri-macos:
         -exec cp -v {} ../release-assets/ \;
       test -n "$(ls -A ../release-assets)"
 
-# Collect platform artifacts into one downloadable GitLab Release
-# (Project → Releases — same download UX as GitHub Releases)
 publish-tauri-release:
-  extends: .tag-only
+  <<: *tag-only
   stage: release
   image: registry.gitlab.com/gitlab-org/cli:latest
   needs:
