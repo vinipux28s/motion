@@ -6,7 +6,8 @@ stages:
   - release
 
 variables:
-  PREVIEW_ROOT: "motion.oleksandr-vinichenko.xyz"
+  PROD_ROOT: "motion.oleksandr-vinichenko.xyz"
+  PREVIEW_ROOT: "motion.preview.oleksandr-vinichenko.xyz"
   DOCKER_DRIVER: overlay2
   DOCKER_BUILDKIT: "1"
 
@@ -74,8 +75,8 @@ prepare-vars:
 
       if [ "$BRANCH_NAME" = "main" ] || [ "$BRANCH_NAME" = "master" ]; then
         echo "DB_NAME=motion_prod" >> deploy.env
-        echo "DOM_FRONT=$PREVIEW_ROOT" >> deploy.env
-        echo "DOM_API=api.$PREVIEW_ROOT" >> deploy.env
+        echo "DOM_FRONT=$PROD_ROOT" >> deploy.env
+        echo "DOM_API=api.$PROD_ROOT" >> deploy.env
         echo "ENV_NAME=production" >> deploy.env
       else
         echo "DB_NAME=motion_preview_$DB_SLUG" >> deploy.env

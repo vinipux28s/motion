@@ -95,14 +95,22 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("Motion", policy =>
     {
-        policy.WithOrigins(
-                "http://localhost:1420",
-                "http://localhost:5173",
-                "http://localhost:5174",
-                "http://localhost:4173",
-                "tauri://localhost",
-                "https://tauri.localhost",
-                "https://motion.oleksandr-vinichenko.xyz")
+        policy.SetIsOriginAllowed(origin =>
+            {
+                if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+                    return false;
+
+                if (uri.Host is "localhost" or "127.0.0.1")
+                    return true;
+
+                if (uri.Scheme == "tauri")
+                    return true;
+
+                // Production + *.motion.preview.oleksandr-vinichenko.xyz
+                return uri.Host == "motion.oleksandr-vinichenko.xyz"
+                    || uri.Host.EndsWith(".motion.preview.oleksandr-vinichenko.xyz", StringComparison.OrdinalIgnoreCase)
+                    || uri.Host == "tauri.localhost";
+            })
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();
