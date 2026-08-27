@@ -383,7 +383,7 @@ function makeInline(text: string): ProseMirrorNode[] | undefined {
 function blockToNode(block: Block, text = getBlockText(block)): ProseMirrorNode {
   if (text === getBlockText(block)) {
     const stored = storedNode(block);
-    if (stored) return stored;
+    if (stored) return stored.type.create({ ...stored.attrs, id: block.id }, stored.content, stored.marks);
   }
 
   const type = normalizeType(block.type);
@@ -448,7 +448,11 @@ function topBlocks(doc: ProseMirrorNode): TopBlock[] {
 }
 
 function topBlockAt(doc: ProseMirrorNode, position: number): TopBlock | null {
-  return topBlocks(doc).find((block) => position >= block.pos && position <= block.pos + block.node.nodeSize) ?? null;
+  const blocks = topBlocks(doc);
+  return blocks.find((block, index) => {
+    const end = block.pos + block.node.nodeSize;
+    return position >= block.pos && (position < end || index === blocks.length - 1);
+  }) ?? null;
 }
 
 function textStartOffset(node: ProseMirrorNode): number {
@@ -806,24 +810,34 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         .slice(top.index + 1)
         .map((item) => updateBlock(item.id, { position: item.position + 1 })),
     );
+    const provisionalPm = makeNode("pending", type, trailing).toJSON();
     const newBlock = await createBlock({
       parentId: pageId,
       type,
-      properties: { text: trailing, pm: makeNode("", type, trailing).toJSON() },
+      properties: { text: trailing, pm: provisionalPm },
       position: block.position + 1,
       workspaceId,
     });
 
+    const insertedNode = blockToNode(newBlock, trailing);
     const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index
       ? blockToNode(block, leading)
       : item.node);
-    nextNodes.splice(top.index + 1, 0, blockToNode(newBlock, trailing));
+    nextNodes.splice(top.index + 1, 0, insertedNode);
     const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
     const inserted = topBlocks(nextDoc)[top.index + 1];
     setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(inserted, 0));
     persistNode(block.id, nextNodes[top.index]);
-    syncYBlock(pageDocRef.current, newBlock.id, type, trailing, nextNodes[top.index + 1].toJSON());
+    syncYBlock(pageDocRef.current, newBlock.id, type, trailing, insertedNode.toJSON());
+    void updateBlock(newBlock.id, {
+      type,
+      properties: {
+        ...safeParseProps(newBlock.properties),
+        text: trailing,
+        pm: insertedNode.toJSON(),
+      },
+    });
     return true;
   }, [createBlock, pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
 
@@ -909,12 +923,19 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           view.focus();
           return true;
         }
+        if (event.key === "Enter") {
+          const firstItem = filterSlashItems(LOCAL_SLASH_ITEMS, slashStateRef.current.query)[0];
+          if (firstItem && !slashMenuRef.current?.onKeyDown(event)) {
+            applySlashCommand(firstItem);
+          }
+          return true;
+        }
         return slashMenuRef.current?.onKeyDown(event) ?? true;
       }
     }
 
     return false;
-  }, [setSlashMenuState]);
+  }, [applySlashCommand, setSlashMenuState]);
 
   useEffect(() => {
     const host = editorHostRef.current;
