@@ -47,8 +47,10 @@ function applyTheme(theme: Theme) {
 const savedTheme = (localStorage.getItem("motion-theme") as Theme) || "dark";
 applyTheme(savedTheme);
 
-const savedSyncEnabled = localStorage.getItem("motion-remote-sync") !== "false"; // default: true
-const savedSyncUrl = import.meta.env.VITE_SYNC_HUB_URL || "http://localhost:5000/hubs/sync";
+const savedSyncEnabled = localStorage.getItem("motion-remote-sync") === "true";
+const savedSyncUrl = localStorage.getItem("motion-remote-sync-url")
+  || import.meta.env.VITE_SYNC_HUB_URL
+  || "http://localhost:5000/hubs/sync";
 const savedSaveMode = (localStorage.getItem("motion-save-mode") as SaveMode) || "auto";
 const savedSaveInterval = Number(localStorage.getItem("motion-save-interval")) || 5;
 const savedSaveIntervalUnit = (localStorage.getItem("motion-save-interval-unit") as IntervalUnit) || "minutes";

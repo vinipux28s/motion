@@ -39,6 +39,7 @@ function AppLayout() {
 
   const settingsOpen = useUIStore((s) => s.settingsOpen);
   const closeSettings = useUIStore((s) => s.closeSettings);
+  const remoteSyncEnabled = useUIStore((s) => s.remoteSyncEnabled);
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
   const sidebarHovered = useUIStore((s) => s.sidebarHovered);
   const setSidebarHovered = useUIStore((s) => s.setSidebarHovered);
@@ -124,9 +125,13 @@ function AppLayout() {
   );
 
   useEffect(() => {
+    if (!remoteSyncEnabled) {
+      stopSyncLoop();
+      return;
+    }
     startSyncLoop();
     return () => stopSyncLoop();
-  }, []);
+  }, [remoteSyncEnabled]);
 
   return (
     <TooltipProvider delayDuration={300}>
