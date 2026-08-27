@@ -48,13 +48,24 @@ const savedTheme = (localStorage.getItem("motion-theme") as Theme) || "dark";
 applyTheme(savedTheme);
 
 const savedSyncEnabled = localStorage.getItem("motion-remote-sync") === "true";
-const savedSyncUrl = localStorage.getItem("motion-remote-sync-url")
+const DEFAULT_SYNC_WS_URL = "ws://localhost:1234";
+const savedSyncUrl = normalizeSyncUrl(
+  localStorage.getItem("motion-remote-sync-url")
   || import.meta.env.VITE_SYNC_WS_URL
-  || import.meta.env.VITE_SYNC_HUB_URL
-  || "ws://localhost:1234";
+  || DEFAULT_SYNC_WS_URL,
+);
+localStorage.setItem("motion-remote-sync-url", savedSyncUrl);
 const savedSaveMode = (localStorage.getItem("motion-save-mode") as SaveMode) || "auto";
 const savedSaveInterval = Number(localStorage.getItem("motion-save-interval")) || 5;
 const savedSaveIntervalUnit = (localStorage.getItem("motion-save-interval-unit") as IntervalUnit) || "minutes";
+
+function normalizeSyncUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.includes("/hubs/sync")) return DEFAULT_SYNC_WS_URL;
+  if (trimmed.startsWith("http://")) return `ws://${trimmed.slice("http://".length)}`;
+  if (trimmed.startsWith("https://")) return `wss://${trimmed.slice("https://".length)}`;
+  return trimmed;
+}
 
 // Listen for system theme changes
 window
@@ -100,8 +111,9 @@ export const useUIStore = create<UIState>((set) => ({
     set({ remoteSyncEnabled: enabled });
   },
   setRemoteSyncUrl: (url) => {
-    localStorage.setItem("motion-remote-sync-url", url);
-    set({ remoteSyncUrl: url });
+    const normalized = normalizeSyncUrl(url);
+    localStorage.setItem("motion-remote-sync-url", normalized);
+    set({ remoteSyncUrl: normalized });
   },
   setSaveMode: (mode) => {
     localStorage.setItem("motion-save-mode", mode);
