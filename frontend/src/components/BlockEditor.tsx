@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { createPortal } from "react-dom";
 import { EditorState, Selection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
-import { Schema, type Node as ProseMirrorNode, type NodeSpec } from "@tiptap/pm/model";
+import { Schema, type MarkType, type Node as ProseMirrorNode, type NodeSpec } from "@tiptap/pm/model";
 import { baseKeymap, toggleMark } from "@tiptap/pm/commands";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
@@ -45,13 +46,51 @@ interface SlashState {
   clientRect: DOMRect;
 }
 
+interface BubbleState {
+  visible: boolean;
+  top: number;
+  left: number;
+  active: Record<InlineMark, boolean>;
+  textColor: string | null;
+  highlightColor: string | null;
+}
+
 interface TopBlock {
   node: ProseMirrorNode;
   pos: number;
   index: number;
 }
 
+type InlineMark = "strong" | "em" | "underline" | "strike" | "code";
+
 const EMPTY_PARAGRAPH = "<p></p>";
+const EMPTY_BUBBLE_STATE: BubbleState = {
+  visible: false,
+  top: 0,
+  left: 0,
+  active: {
+    strong: false,
+    em: false,
+    underline: false,
+    strike: false,
+    code: false,
+  },
+  textColor: null,
+  highlightColor: null,
+};
+
+const COLOR_PALETTE = [
+  { name: "Default", value: null, text: "inherit", bg: "transparent" },
+  { name: "Gray", value: "#78716c", text: "#78716c", bg: "rgba(120,113,108,0.18)" },
+  { name: "Brown", value: "#92400e", text: "#92400e", bg: "rgba(146,64,14,0.18)" },
+  { name: "Orange", value: "#c2410c", text: "#c2410c", bg: "rgba(194,65,12,0.18)" },
+  { name: "Yellow", value: "#a16207", text: "#a16207", bg: "rgba(161,98,7,0.2)" },
+  { name: "Green", value: "#15803d", text: "#15803d", bg: "rgba(21,128,61,0.18)" },
+  { name: "Blue", value: "#2563eb", text: "#2563eb", bg: "rgba(37,99,235,0.18)" },
+  { name: "Purple", value: "#7c3aed", text: "#7c3aed", bg: "rgba(124,58,237,0.18)" },
+  { name: "Pink", value: "#db2777", text: "#db2777", bg: "rgba(219,39,119,0.18)" },
+  { name: "Red", value: "#dc2626", text: "#dc2626", bg: "rgba(220,38,38,0.18)" },
+] as const;
 
 const STAGE_1_TYPES = new Set<BlockType>([
   "paragraph",
@@ -256,7 +295,27 @@ const nodes: Record<string, NodeSpec> = {
 
 const stage1Schema = new Schema({
   nodes,
-  marks: basicSchema.spec.marks,
+  marks: basicSchema.spec.marks
+    .append({
+      underline: {
+        parseDOM: [{ tag: "u" }, { style: "text-decoration", getAttrs: (value) => String(value).includes("underline") && null }],
+        toDOM: () => ["u", 0],
+      },
+      strike: {
+        parseDOM: [{ tag: "s" }, { tag: "del" }, { style: "text-decoration", getAttrs: (value) => String(value).includes("line-through") && null }],
+        toDOM: () => ["s", 0],
+      },
+      text_color: {
+        attrs: { color: {} },
+        parseDOM: [{ style: "color", getAttrs: (color) => ({ color }) }],
+        toDOM: (mark) => ["span", { style: `color: ${mark.attrs.color}` }, 0],
+      },
+      highlight: {
+        attrs: { color: {} },
+        parseDOM: [{ style: "background-color", getAttrs: (color) => ({ color }) }],
+        toDOM: (mark) => ["span", { style: `background-color: ${mark.attrs.color}` }, 0],
+      },
+    }),
 });
 
 function safeParseProps(json: string): BlockProperties {
@@ -306,11 +365,27 @@ function nodeTypeToBlockType(node: ProseMirrorNode): Stage1BlockType {
   return "paragraph";
 }
 
+function storedNode(block: Block): ProseMirrorNode | null {
+  const props = safeParseProps(block.properties);
+  if (!props.pm || typeof props.pm !== "object") return null;
+  try {
+    const parsed = stage1Schema.nodeFromJSON(props.pm);
+    return parsed.type.name === "doc" ? parsed.firstChild : parsed;
+  } catch {
+    return null;
+  }
+}
+
 function makeInline(text: string): ProseMirrorNode[] | undefined {
   return text ? [stage1Schema.text(text)] : undefined;
 }
 
 function blockToNode(block: Block, text = getBlockText(block)): ProseMirrorNode {
+  if (text === getBlockText(block)) {
+    const stored = storedNode(block);
+    if (stored) return stored;
+  }
+
   const type = normalizeType(block.type);
   const props = safeParseProps(block.properties);
 
@@ -408,6 +483,78 @@ function removeSlashTrigger(text: string): string {
   return text.replace(/(^| )\/[^\s]*$/, "$1");
 }
 
+function markActive(view: EditorView, markName: InlineMark): boolean {
+  const mark = stage1Schema.marks[markName];
+  const { from, to, empty } = view.state.selection;
+  if (!mark) return false;
+  if (empty) return Boolean(mark.isInSet(view.state.storedMarks ?? view.state.selection.$from.marks()));
+  return view.state.doc.rangeHasMark(from, to, mark);
+}
+
+function markColor(view: EditorView, markName: "text_color" | "highlight"): string | null {
+  const markType = stage1Schema.marks[markName];
+  const { from, to, empty } = view.state.selection;
+  if (!markType) return null;
+  if (empty) {
+    return markType.isInSet(view.state.storedMarks ?? view.state.selection.$from.marks())?.attrs.color ?? null;
+  }
+
+  let color: string | null = null;
+  view.state.doc.nodesBetween(from, to, (node) => {
+    if (!node.isText) return;
+    const mark = markType.isInSet(node.marks);
+    if (mark && color === null) color = mark.attrs.color;
+  });
+  return color;
+}
+
+function selectionRect(): DOMRect | null {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  return rect.width > 0 || rect.height > 0 ? rect : null;
+}
+
+function bubbleState(view: EditorView): BubbleState {
+  const { from, to, empty } = view.state.selection;
+  const rect = empty || from === to ? null : selectionRect();
+  if (!rect || String(view.state.doc.textBetween(from, to)).length === 0) {
+    return EMPTY_BUBBLE_STATE;
+  }
+
+  const width = 390;
+  return {
+    visible: true,
+    top: Math.max(8, rect.top - 48),
+    left: Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + rect.width / 2 - width / 2)),
+    active: {
+      strong: markActive(view, "strong"),
+      em: markActive(view, "em"),
+      underline: markActive(view, "underline"),
+      strike: markActive(view, "strike"),
+      code: markActive(view, "code"),
+    },
+    textColor: markColor(view, "text_color"),
+    highlightColor: markColor(view, "highlight"),
+  };
+}
+
+function toggleInlineMark(view: EditorView, markType: MarkType, attrs?: Record<string, unknown>): void {
+  toggleMark(markType, attrs)(view.state, view.dispatch, view);
+  view.focus();
+}
+
+function setColorMark(view: EditorView, markName: "text_color" | "highlight", color: string | null): void {
+  const markType = stage1Schema.marks[markName];
+  const { from, to, empty } = view.state.selection;
+  if (!markType || empty) return;
+
+  let tr = view.state.tr.removeMark(from, to, markType);
+  if (color) tr = tr.addMark(from, to, markType.create({ color }));
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+}
+
 function syncYBlock(doc: Y.Doc, id: string, type: Stage1BlockType, text: string, pm: unknown): void {
   const blocksMap = getBlocksMap(doc);
   const existing = blocksMap.get(id);
@@ -419,6 +566,92 @@ function syncYBlock(doc: Y.Doc, id: string, type: Stage1BlockType, text: string,
   yBlock.set("text", text);
   yBlock.set("pm", pm);
   blocksMap.set(id, yBlock);
+}
+
+function FloatingFormatToolbar({
+  state,
+  onToggle,
+  onColor,
+}: {
+  state: BubbleState;
+  onToggle: (mark: InlineMark) => void;
+  onColor: (kind: "text_color" | "highlight", color: string | null) => void;
+}) {
+  const [openPalette, setOpenPalette] = useState<"text_color" | "highlight" | null>(null);
+
+  useEffect(() => {
+    if (!state.visible) setOpenPalette(null);
+  }, [state.visible]);
+
+  if (!state.visible) return null;
+
+  return createPortal(
+    <div
+      className="motion-format-toolbar"
+      style={{ top: state.top, left: state.left }}
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      {([
+        ["strong", "B"],
+        ["em", "I"],
+        ["underline", "U"],
+        ["strike", "S"],
+        ["code", "<>"],
+      ] as const).map(([mark, label]) => (
+        <button
+          key={mark}
+          type="button"
+          className={cn("motion-format-button", state.active[mark] && "active")}
+          onClick={() => onToggle(mark)}
+          title={mark}
+        >
+          {label}
+        </button>
+      ))}
+
+      {([
+        ["text_color", "A", state.textColor],
+        ["highlight", "Bg", state.highlightColor],
+      ] as const).map(([kind, label, value]) => (
+        <div key={kind} className="motion-format-palette-wrap">
+          <button
+            type="button"
+            className={cn("motion-format-button", value && "active")}
+            onClick={() => setOpenPalette((open) => open === kind ? null : kind)}
+            title={kind === "text_color" ? "Text color" : "Highlight color"}
+          >
+            <span style={kind === "text_color" && value ? { color: value } : undefined}>{label}</span>
+          </button>
+          {openPalette === kind && (
+            <div className="motion-format-palette">
+              {COLOR_PALETTE.map((color) => (
+                <button
+                  key={color.name}
+                  type="button"
+                  className="motion-format-swatch"
+                  onClick={() => {
+                    onColor(kind, color.value);
+                    setOpenPalette(null);
+                  }}
+                  title={color.name}
+                >
+                  <span
+                    style={{
+                      color: kind === "text_color" ? color.text : "var(--color-text)",
+                      background: kind === "highlight" ? color.bg : "transparent",
+                    }}
+                  >
+                    A
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>,
+    document.body,
+  );
 }
 
 export function BlockEditor({ pageId }: BlockEditorProps) {
@@ -447,6 +680,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const [pageDoc, setPageDoc] = useState<Y.Doc | null>(null);
   const [locked, setLocked] = useState(false);
   const [slashState, setSlashState] = useState<SlashState | null>(null);
+  const [formatState, setFormatState] = useState<BubbleState>(EMPTY_BUBBLE_STATE);
 
   useEffect(() => {
     lockedRef.current = locked;
@@ -535,6 +769,10 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       if (id && id !== "empty") persistNode(id, node);
     });
   }, [persistNode]);
+
+  const updateFormatState = useCallback((view: EditorView) => {
+    requestAnimationFrame(() => setFormatState(bubbleState(view)));
+  }, []);
 
   const splitBlock = useCallback(async (view: EditorView, top: TopBlock) => {
     if (!workspaceId || !pageDocRef.current) return true;
@@ -703,12 +941,13 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       dispatchTransaction(transaction) {
         const nextState = view.state.apply(transaction);
         view.updateState(nextState);
+        updateFormatState(view);
         if (!transaction.docChanged) return;
 
         persistDocument(nextState.doc);
         const top = topBlockAt(nextState.doc, nextState.selection.from);
         const query = top ? slashQuery(top.node.textContent) : null;
-        if (!query) {
+        if (query === null) {
           setSlashState(null);
           return;
         }
@@ -729,7 +968,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       editorViewRef.current = null;
       view.destroy();
     };
-  }, [handleKeyDown, pageDoc, persistDocument, persistNode]);
+  }, [handleKeyDown, pageDoc, persistDocument, persistNode, updateFormatState]);
 
   useEffect(() => {
     const view = editorViewRef.current;
@@ -780,6 +1019,21 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     },
     [pageId, pageProps, updateBlock],
   );
+
+  const toggleFormat = useCallback((mark: InlineMark) => {
+    const view = editorViewRef.current;
+    const markType = view ? stage1Schema.marks[mark] : null;
+    if (!view || !markType) return;
+    toggleInlineMark(view, markType);
+    setFormatState(bubbleState(view));
+  }, []);
+
+  const setFormatColor = useCallback((kind: "text_color" | "highlight", color: string | null) => {
+    const view = editorViewRef.current;
+    if (!view) return;
+    setColorMark(view, kind, color);
+    setFormatState(bubbleState(view));
+  }, []);
 
   if (!page || !pageDoc) return null;
 
@@ -892,6 +1146,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           clientRect={() => slashState.clientRect}
         />
       )}
+
+      <FloatingFormatToolbar
+        state={formatState}
+        onToggle={toggleFormat}
+        onColor={setFormatColor}
+      />
     </div>
   );
 }
