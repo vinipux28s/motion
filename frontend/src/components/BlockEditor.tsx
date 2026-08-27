@@ -440,9 +440,9 @@ function pageDocFromBlocks(blocks: Block[]): ProseMirrorNode {
   return stage1Schema.nodes.doc.create(null, nodes);
 }
 
-function getOrSeedEditorFragment(doc: Y.Doc, blocks: Block[]): Y.XmlFragment {
+function getEditorFragment(doc: Y.Doc, blocks: Block[], shouldSeed: boolean): Y.XmlFragment {
   const fragment = getXmlFragment(doc);
-  if (fragment.length === 0) {
+  if (shouldSeed && fragment.length === 0) {
     prosemirrorToYXmlFragment(pageDocFromBlocks(blocks), fragment);
   }
   return fragment;
@@ -679,6 +679,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const slashStateRef = useRef<SlashState | null>(null);
   const contentBlocksRef = useRef<Block[]>([]);
   const [pageDoc, setPageDoc] = useState<Y.Doc | null>(null);
+  const [remoteInitialSyncDone, setRemoteInitialSyncDone] = useState(false);
   const [locked, setLocked] = useState(false);
   const [slashState, setSlashState] = useState<SlashState | null>(null);
   const [formatState, setFormatState] = useState<BubbleState>(EMPTY_BUBBLE_STATE);
@@ -703,6 +704,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
   useEffect(() => {
     let cancelled = false;
+    setRemoteInitialSyncDone(false);
     getOrCreateDoc(pageId).then((doc) => {
       if (!cancelled) {
         pageDocRef.current = doc;
@@ -716,12 +718,21 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   }, [pageId]);
 
   useEffect(() => {
-    if (!pageDoc || !remoteSyncEnabled) return;
+    if (!pageDoc) return;
+    if (!remoteSyncEnabled) {
+      setRemoteInitialSyncDone(true);
+      return;
+    }
 
     let cleanup: (() => void) | null = null;
     let cancelled = false;
+    setRemoteInitialSyncDone(false);
 
-    void connectToRemote(pageId, remoteSyncUrl).then((disconnect) => {
+    void connectToRemote(pageId, remoteSyncUrl, {
+      onSynced: () => {
+        if (!cancelled) setRemoteInitialSyncDone(true);
+      },
+    }).then((disconnect) => {
       if (cancelled) {
         disconnect();
         return;
@@ -734,6 +745,11 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       cleanup?.();
     };
   }, [pageDoc, pageId, remoteSyncEnabled, remoteSyncUrl]);
+
+  useEffect(() => {
+    if (!pageDoc || !remoteInitialSyncDone) return;
+    getEditorFragment(pageDoc, contentBlocksRef.current, true);
+  }, [pageDoc, remoteInitialSyncDone]);
 
   useEffect(() => {
     if (!workspaceId) return;
@@ -966,7 +982,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   useEffect(() => {
     const host = editorHostRef.current;
     if (!host || !pageDoc) return;
-    const yXmlFragment = getOrSeedEditorFragment(pageDoc, contentBlocks);
+    const yXmlFragment = getEditorFragment(pageDoc, contentBlocks, !remoteSyncEnabled || remoteInitialSyncDone);
     const { doc, mapping } = initProseMirrorDoc(yXmlFragment, stage1Schema);
 
     const view = new EditorView(host, {
@@ -1063,7 +1079,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       editorViewRef.current = null;
       view.destroy();
     };
-  }, [deleteEmptyBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, setSlashMenuState, splitBlock, updateFormatState]);
+  }, [deleteEmptyBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState]);
 
   useEffect(() => {
     const view = editorViewRef.current;

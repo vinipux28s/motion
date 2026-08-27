@@ -18,12 +18,24 @@ import * as bridge from './tauri-bridge';
 export type SyncStatus = 'local' | 'offline' | 'connecting' | 'online' | 'error';
 
 type StatusListener = (status: SyncStatus) => void;
+type RemoteSyncedListener = () => void;
+
+interface RemoteConnectionOptions {
+  onSynced?: RemoteSyncedListener;
+}
+
+interface RemoteProviderEntry {
+  provider: HocuspocusProvider;
+  refs: number;
+  synced: boolean;
+  syncedCallbacks: Set<RemoteSyncedListener>;
+}
 
 // ── Document Registry ───────────────────────────────────────────
 
 /** Cache of Yjs documents keyed by page block id */
 const docs = new Map<string, Y.Doc>();
-const providers = new Map<string, { provider: HocuspocusProvider; refs: number }>();
+const providers = new Map<string, RemoteProviderEntry>();
 const updateHandlers = new Map<string, (update: Uint8Array, origin: unknown) => void>();
 const workspaceDocs = new Map<string, Y.Doc>();
 
@@ -130,25 +142,42 @@ export function setWorkspaceId(id: string): void {
 export async function connectToRemote(
   pageId: string,
   syncUrl: string = DEFAULT_SYNC_URL,
+  options: RemoteConnectionOptions = {},
 ): Promise<() => void> {
   const doc = await getOrCreateDoc(pageId);
-  return connectDocToRemote(pageId, doc, syncUrl);
+  return connectDocToRemote(pageId, doc, syncUrl, options);
 }
 
 function connectDocToRemote(
   roomName: string,
   doc: Y.Doc,
   syncUrl: string = DEFAULT_SYNC_URL,
+  options: RemoteConnectionOptions = {},
 ): () => void {
   const existing = providers.get(roomName);
   if (existing) {
     existing.refs += 1;
-    return () => disconnectFromRemote(roomName);
+    if (options.onSynced) {
+      existing.syncedCallbacks.add(options.onSynced);
+      if (existing.synced) queueMicrotask(options.onSynced);
+    }
+    return () => {
+      if (options.onSynced) existing.syncedCallbacks.delete(options.onSynced);
+      disconnectFromRemote(roomName);
+    };
   }
 
   remoteEnabled = true;
   setStatus('connecting');
   console.log(`[Sync] Connecting Hocuspocus room "${roomName}" at ${syncUrl}`);
+  const syncedCallbacks = new Set<RemoteSyncedListener>();
+  if (options.onSynced) syncedCallbacks.add(options.onSynced);
+  const entry: RemoteProviderEntry = {
+    provider: null as unknown as HocuspocusProvider,
+    refs: 1,
+    synced: false,
+    syncedCallbacks,
+  };
 
   const provider = new HocuspocusProvider({
     url: syncUrl,
@@ -175,11 +204,20 @@ function connectDocToRemote(
     onClose: ({ event }) => {
       console.warn(`[Sync] Hocuspocus room "${roomName}" closed: ${event.code} ${event.reason}`);
     },
+    onSynced: ({ state }) => {
+      if (!state) return;
+      entry.synced = true;
+      entry.syncedCallbacks.forEach((callback) => callback());
+    },
   });
+  entry.provider = provider;
 
-  providers.set(roomName, { provider, refs: 1 });
+  providers.set(roomName, entry);
 
-  return () => disconnectFromRemote(roomName);
+  return () => {
+    if (options.onSynced) entry.syncedCallbacks.delete(options.onSynced);
+    disconnectFromRemote(roomName);
+  };
 }
 
 /** Disconnect and destroy the provider for a page */
