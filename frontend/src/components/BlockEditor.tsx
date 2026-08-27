@@ -560,12 +560,13 @@ function syncYBlock(doc: Y.Doc, id: string, type: Stage1BlockType, text: string,
   const existing = blocksMap.get(id);
   const yBlock = existing && typeof existing === "object" && "set" in existing
     ? existing as Y.Map<unknown>
-    : new Y.Map<unknown>();
-  yBlock.set("id", id);
-  yBlock.set("type", type);
-  yBlock.set("text", text);
-  yBlock.set("pm", pm);
-  blocksMap.set(id, yBlock);
+    : null;
+  const target = yBlock ?? new Y.Map<unknown>();
+  target.set("id", id);
+  target.set("type", type);
+  target.set("text", text);
+  target.set("pm", pm);
+  if (!yBlock) blocksMap.set(id, target);
 }
 
 function FloatingFormatToolbar({
@@ -840,6 +841,27 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     return true;
   }, [deleteBlock, persistNode]);
 
+  const deleteEmptyBlock = useCallback(async (view: EditorView, top: TopBlock) => {
+    const id = top.node.attrs.id as string | null;
+    if (!id || id === "empty" || top.node.textContent.length > 0 || view.state.doc.childCount <= 1) {
+      return false;
+    }
+
+    const nextNodes = topBlocks(view.state.doc)
+      .filter((item) => item.index !== top.index)
+      .map((item) => item.node);
+    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const focusIndex = Math.min(top.index, nextNodes.length - 1);
+    const focusTop = topBlocks(nextDoc)[focusIndex];
+
+    setSlashState(null);
+    setEditorDoc(view, nextDoc, textPos(focusTop, 0));
+    const doc = pageDocRef.current;
+    if (doc) getBlocksMap(doc).delete(id);
+    await deleteBlock(id);
+    return true;
+  }, [deleteBlock]);
+
   const applySlashCommand = useCallback((item: SlashCommandItem) => {
     const view = editorViewRef.current;
     if (!view) return;
@@ -882,7 +904,9 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
     if (event.key === "Backspace" && view.state.selection.empty && textOffset(view, top) === 0) {
       event.preventDefault();
-      void mergeWithPrevious(view, top);
+      void mergeWithPrevious(view, top).then((merged) => {
+        if (!merged) void deleteEmptyBlock(view, top);
+      });
       return true;
     }
 
@@ -898,7 +922,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     }
 
     return false;
-  }, [mergeWithPrevious, splitBlock]);
+  }, [deleteEmptyBlock, mergeWithPrevious, splitBlock]);
 
   useEffect(() => {
     const host = editorHostRef.current;
