@@ -10,6 +10,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import * as Y from "yjs";
 import { ArrowLeft, ArrowRight, ChevronRight, FileText, Plus } from "lucide-react";
 
+import { SlashMenu, type SlashMenuRef } from "./SlashMenu";
 import { PageHeader } from "./PageHeader";
 import { Button } from "@/components/ui/button";
 import { useBlockStore } from "@/stores/block-store";
@@ -21,6 +22,10 @@ import {
   getOrCreateDoc,
   persistPageState,
 } from "@/lib/sync-engine";
+import {
+  filterSlashItems,
+  type SlashCommandItem,
+} from "@/extensions/slash-commands";
 import type { Block, BlockProperties, BlockType } from "@/types";
 
 import "@/styles/editor.css";
@@ -31,7 +36,62 @@ interface BlockEditorProps {
 
 type BlockMap = Y.Map<unknown>;
 
+type LocalSlashItem = SlashCommandItem & { blockType: BlockType };
+
+interface SlashState {
+  blockId: string;
+  query: string;
+  clientRect: DOMRect;
+}
+
 const EMPTY_PARAGRAPH = "<p></p>";
+const LOCAL_SLASH_ITEMS: LocalSlashItem[] = [
+  {
+    title: "Text",
+    description: "Plain text paragraph",
+    icon: "type",
+    group: "Basic",
+    preview: `<p style="color:var(--color-text-secondary)">Start writing with plain text...</p>`,
+    blockType: "paragraph",
+    command: () => undefined,
+  },
+  {
+    title: "Heading 1",
+    description: "Large section heading",
+    icon: "heading1",
+    group: "Basic",
+    preview: `<h1 style="font-size:1.875rem;font-weight:700;margin:0">Heading 1</h1>`,
+    blockType: "heading_1",
+    command: () => undefined,
+  },
+  {
+    title: "Heading 2",
+    description: "Medium section heading",
+    icon: "heading2",
+    group: "Basic",
+    preview: `<h2 style="font-size:1.5rem;font-weight:600;margin:0">Heading 2</h2>`,
+    blockType: "heading_2",
+    command: () => undefined,
+  },
+  {
+    title: "Heading 3",
+    description: "Small section heading",
+    icon: "heading3",
+    group: "Basic",
+    preview: `<h3 style="font-size:1.125rem;font-weight:600;margin:0">Heading 3</h3>`,
+    blockType: "heading_3",
+    command: () => undefined,
+  },
+  {
+    title: "Code",
+    description: "Code block",
+    icon: "codeXml",
+    group: "Basic",
+    preview: `<pre style="margin:0;padding:10px;border-radius:6px;background:var(--color-bg-secondary)">const value = "Motion";</pre>`,
+    blockType: "code",
+    command: () => undefined,
+  },
+];
 
 function safeParseProps(json: string): BlockProperties {
   try {
@@ -107,25 +167,50 @@ function getPageTitle(page: Block | undefined): string {
   return String(safeParseProps(page.properties).text ?? "Untitled");
 }
 
+function slashQuery(text: string): string | null {
+  const match = text.match(/^\/([^\s]*)$/);
+  return match ? match[1] : null;
+}
+
 function VanillaProseMirrorBlock({
   block,
   pageDoc,
   autoFocus,
   locked,
   onEnter,
+  onKeyDown,
   onPersist,
+  onRegisterView,
+  onSlashChange,
+  onSlashClose,
 }: {
   block: Block;
   pageDoc: Y.Doc;
   autoFocus: boolean;
   locked: boolean;
   onEnter: () => void;
+  onKeyDown: (blockId: string, event: KeyboardEvent) => boolean;
   onPersist: (block: Block, doc: ProseMirrorNode, text: string) => void;
+  onRegisterView: (blockId: string, view: EditorView | null) => void;
+  onSlashChange: (blockId: string, query: string, clientRect: DOMRect) => void;
+  onSlashClose: (blockId: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const lockedRef = useRef(locked);
+  const enterRef = useRef(onEnter);
+  const keyDownRef = useRef(onKeyDown);
   const persistRef = useRef(onPersist);
+  const registerViewRef = useRef(onRegisterView);
+  const slashChangeRef = useRef(onSlashChange);
+  const slashCloseRef = useRef(onSlashClose);
+  lockedRef.current = locked;
+  enterRef.current = onEnter;
+  keyDownRef.current = onKeyDown;
   persistRef.current = onPersist;
+  registerViewRef.current = onRegisterView;
+  slashChangeRef.current = onSlashChange;
+  slashCloseRef.current = onSlashClose;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -143,7 +228,7 @@ function VanillaProseMirrorBlock({
           "Mod-y": redo,
           "Shift-Mod-z": redo,
           Enter: () => {
-            onEnter();
+            enterRef.current();
             return true;
           },
         }),
@@ -153,34 +238,58 @@ function VanillaProseMirrorBlock({
 
     const view = new EditorView(host, {
       state,
-      editable: () => !locked,
+      editable: () => !lockedRef.current,
+      handleKeyDown: (_view, event) => keyDownRef.current(block.id, event),
       dispatchTransaction(transaction) {
         const nextState = view.state.apply(transaction);
         view.updateState(nextState);
         if (!transaction.docChanged) return;
 
         const text = nextState.doc.textContent;
+        const query = slashQuery(text);
         yBlock.set("type", block.type);
         yBlock.set("text", text);
         yBlock.set("pm", nextState.doc.toJSON());
+        if (query === null) {
+          slashCloseRef.current(block.id);
+        } else {
+          try {
+            const rect = view.coordsAtPos(nextState.selection.from);
+            slashChangeRef.current(
+              block.id,
+              query,
+              new DOMRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top),
+            );
+          } catch {
+            slashCloseRef.current(block.id);
+          }
+        }
         persistRef.current(block, nextState.doc, text);
       },
     });
 
     viewRef.current = view;
+    registerViewRef.current(block.id, view);
     if (autoFocus) {
       requestAnimationFrame(() => view.focus());
     }
 
     return () => {
+      registerViewRef.current(block.id, null);
       view.destroy();
       viewRef.current = null;
     };
-  }, [autoFocus, block.id, block.type, locked, onEnter, pageDoc]);
+  }, [block.id, block.type, pageDoc]);
 
   useEffect(() => {
     viewRef.current?.setProps({ editable: () => !locked });
   }, [locked]);
+
+  useEffect(() => {
+    if (autoFocus) {
+      requestAnimationFrame(() => viewRef.current?.focus());
+    }
+  }, [autoFocus]);
 
   return (
     <div
@@ -214,9 +323,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const pageHistory = usePageHistory();
   const scrollRef = useRef<HTMLDivElement>(null);
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const viewsRef = useRef(new Map<string, EditorView>());
+  const slashMenuRef = useRef<SlashMenuRef>(null);
   const [pageDoc, setPageDoc] = useState<Y.Doc | null>(null);
   const [locked, setLocked] = useState(false);
   const [focusBlockId, setFocusBlockId] = useState<string | null>(null);
+  const [slashState, setSlashState] = useState<SlashState | null>(null);
 
   useEffect(() => {
     pageHistory.push(pageId);
@@ -273,6 +385,39 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     overscan: 10,
   });
 
+  const registerView = useCallback((blockId: string, view: EditorView | null) => {
+    if (view) {
+      viewsRef.current.set(blockId, view);
+    } else {
+      viewsRef.current.delete(blockId);
+    }
+  }, []);
+
+  const closeSlashMenu = useCallback((blockId: string) => {
+    setSlashState((state) => (state?.blockId === blockId ? null : state));
+  }, []);
+
+  const openSlashMenu = useCallback(
+    (blockId: string, query: string, clientRect: DOMRect) => {
+      setSlashState({ blockId, query, clientRect });
+    },
+    [],
+  );
+
+  const handleBlockKeyDown = useCallback(
+    (blockId: string, event: KeyboardEvent) => {
+      if (slashState?.blockId !== blockId) return false;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSlashState(null);
+        viewsRef.current.get(blockId)?.focus();
+        return true;
+      }
+      return slashMenuRef.current?.onKeyDown(event) ?? false;
+    },
+    [slashState?.blockId],
+  );
+
   const persistBlock = useCallback(
     (block: Block, doc: ProseMirrorNode, text: string) => {
       const existing = saveTimers.current.get(block.id);
@@ -320,8 +465,42 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         workspaceId,
       });
       setFocusBlockId(block.id);
+      requestAnimationFrame(() => {
+        rowVirtualizer.scrollToIndex(position, { align: "start" });
+      });
     },
-    [contentBlocks.length, createBlock, pageId, workspaceId],
+    [contentBlocks.length, createBlock, pageId, rowVirtualizer, workspaceId],
+  );
+
+  const applySlashCommand = useCallback(
+    (item: SlashCommandItem) => {
+      if (!slashState || !pageDoc) return;
+      const localItem = item as LocalSlashItem;
+      const block = useBlockStore.getState().blocks.get(slashState.blockId);
+      if (!block) return;
+
+      const view = viewsRef.current.get(block.id);
+      const nextText = view?.state.doc.textContent.replace(/^\/[^\s]*/, "") ?? "";
+      const nextDoc = createDoc(localItem.blockType, nextText);
+      const yBlock = getOrSeedYBlock(pageDoc, block);
+      yBlock.set("type", localItem.blockType);
+      yBlock.set("text", nextText);
+      yBlock.set("pm", nextDoc.toJSON());
+
+      setSlashState(null);
+      setFocusBlockId(block.id);
+      void updateBlock(block.id, {
+        type: localItem.blockType,
+        properties: {
+          ...safeParseProps(block.properties),
+          text: nextText,
+          pm: nextDoc.toJSON(),
+        },
+      }).then(() => {
+        requestAnimationFrame(() => viewsRef.current.get(block.id)?.focus());
+      });
+    },
+    [pageDoc, slashState, updateBlock],
   );
 
   const handleTitleChange = useCallback(
@@ -356,6 +535,9 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
   const virtualItems = rowVirtualizer.getVirtualItems();
   const title = getPageTitle(page);
+  const slashItems = slashState
+    ? filterSlashItems(LOCAL_SLASH_ITEMS, slashState.query)
+    : [];
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -476,8 +658,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
                   pageDoc={pageDoc}
                   autoFocus={focusBlockId === block.id}
                   locked={locked}
+                  onKeyDown={handleBlockKeyDown}
                   onEnter={() => void createParagraph(block)}
                   onPersist={persistBlock}
+                  onRegisterView={registerView}
+                  onSlashChange={openSlashMenu}
+                  onSlashClose={closeSlashMenu}
                 />
               </div>
             );
@@ -499,6 +685,15 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           </div>
         </div>
       </div>
+
+      {slashState && (
+        <SlashMenu
+          ref={slashMenuRef}
+          items={slashItems}
+          command={applySlashCommand}
+          clientRect={() => slashState.clientRect}
+        />
+      )}
     </div>
   );
 }
