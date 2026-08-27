@@ -32,7 +32,11 @@ pub fn run() {
             // Handle deep links — when the OS opens motion://... we emit to the frontend
             let handle = app.handle().clone();
             app.listen("deep-link://new-url", move |event| {
-                if let Some(urls) = event.payload().strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+                if let Some(urls) = event
+                    .payload()
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                {
                     let _ = handle.emit("deep-link-navigate", urls);
                 } else {
                     let _ = handle.emit("deep-link-navigate", event.payload());

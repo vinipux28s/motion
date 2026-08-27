@@ -1,6 +1,4 @@
-use crate::db::{
-    self, AssetRow, BlockRow, SyncQueueItem, WorkspaceRow,
-};
+use crate::db::{self, AssetRow, BlockRow, SyncQueueItem, WorkspaceRow};
 use sea_orm::DatabaseConnection;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -197,15 +195,15 @@ pub async fn save_yjs_state(
     block_id: String,
     state: Vec<u8>,
 ) -> CmdResult<bool> {
-    println!("[motion] save_yjs_state block={block_id} bytes={}", state.len());
+    println!(
+        "[motion] save_yjs_state block={block_id} bytes={}",
+        state.len()
+    );
     Ok(db::save_yjs_state(&db.0, &block_id, &state).await?)
 }
 
 #[tauri::command]
-pub async fn get_yjs_state(
-    db: State<'_, DbState>,
-    block_id: String,
-) -> CmdResult<Option<Vec<u8>>> {
+pub async fn get_yjs_state(db: State<'_, DbState>, block_id: String) -> CmdResult<Option<Vec<u8>>> {
     println!("[motion] get_yjs_state block={block_id}");
     Ok(db::get_yjs_state(&db.0, &block_id).await?)
 }
