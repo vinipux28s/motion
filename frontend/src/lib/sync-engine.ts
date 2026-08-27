@@ -138,6 +138,7 @@ export async function connectToRemote(
 
   remoteEnabled = true;
   setStatus('connecting');
+  console.log(`[Sync] Connecting Hocuspocus room "${pageId}" at ${syncUrl}`);
 
   const provider = new HocuspocusProvider({
     url: syncUrl,
@@ -160,6 +161,9 @@ export async function connectToRemote(
     onAuthenticationFailed: ({ reason }) => {
       console.error(`[Sync] Hocuspocus authentication failed for ${pageId}:`, reason);
       setStatus('error');
+    },
+    onClose: ({ event }) => {
+      console.warn(`[Sync] Hocuspocus room "${pageId}" closed: ${event.code} ${event.reason}`);
     },
   });
 
