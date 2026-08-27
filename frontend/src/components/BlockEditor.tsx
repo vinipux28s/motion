@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import { EditorState } from "@tiptap/pm/state";
+import { EditorState, Selection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
-import { schema } from "@tiptap/pm/schema-basic";
+import { Schema, type Node as ProseMirrorNode, type NodeSpec } from "@tiptap/pm/model";
 import { baseKeymap, toggleMark } from "@tiptap/pm/commands";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
-import { TextSelection } from "@tiptap/pm/state";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { schema as basicSchema } from "@tiptap/pm/schema-basic";
 import * as Y from "yjs";
-import { ArrowLeft, ArrowRight, ChevronRight, FileText, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight, FileText } from "lucide-react";
 
 import { SlashMenu, type SlashMenuRef } from "./SlashMenu";
 import { PageHeader } from "./PageHeader";
@@ -18,15 +16,8 @@ import { useBlockStore } from "@/stores/block-store";
 import { usePageHistory } from "@/stores/page-history";
 import { useRecentsStore } from "@/stores/recents-store";
 import { cn } from "@/lib/utils";
-import {
-  getBlocksMap,
-  getOrCreateDoc,
-  persistPageState,
-} from "@/lib/sync-engine";
-import {
-  filterSlashItems,
-  type SlashCommandItem,
-} from "@/extensions/slash-commands";
+import { getBlocksMap, getOrCreateDoc, persistPageState } from "@/lib/sync-engine";
+import { filterSlashItems, type SlashCommandItem } from "@/extensions/slash-commands";
 import type { Block, BlockProperties, BlockType } from "@/types";
 
 import "@/styles/editor.css";
@@ -35,17 +26,46 @@ interface BlockEditorProps {
   pageId: string;
 }
 
-type BlockMap = Y.Map<unknown>;
+type Stage1BlockType =
+  | "paragraph"
+  | "heading_1"
+  | "heading_2"
+  | "heading_3"
+  | "bulleted_list"
+  | "numbered_list"
+  | "todo"
+  | "quote"
+  | "code"
+  | "divider";
 
-type LocalSlashItem = SlashCommandItem & { blockType: BlockType };
+type LocalSlashItem = SlashCommandItem & { blockType: Stage1BlockType };
 
 interface SlashState {
-  blockId: string;
   query: string;
   clientRect: DOMRect;
 }
 
+interface TopBlock {
+  node: ProseMirrorNode;
+  pos: number;
+  index: number;
+}
+
 const EMPTY_PARAGRAPH = "<p></p>";
+
+const STAGE_1_TYPES = new Set<BlockType>([
+  "paragraph",
+  "heading_1",
+  "heading_2",
+  "heading_3",
+  "bulleted_list",
+  "numbered_list",
+  "todo",
+  "quote",
+  "code",
+  "divider",
+]);
+
 const LOCAL_SLASH_ITEMS: LocalSlashItem[] = [
   {
     title: "Text",
@@ -84,15 +104,160 @@ const LOCAL_SLASH_ITEMS: LocalSlashItem[] = [
     command: () => undefined,
   },
   {
+    title: "Bulleted List",
+    description: "Simple bullet list item",
+    icon: "list",
+    group: "Lists",
+    preview: `<ul style="margin:0;padding-left:1.25rem"><li>List item</li></ul>`,
+    blockType: "bulleted_list",
+    command: () => undefined,
+  },
+  {
+    title: "Numbered List",
+    description: "Simple numbered list item",
+    icon: "listOrdered",
+    group: "Lists",
+    preview: `<ol style="margin:0;padding-left:1.25rem"><li>List item</li></ol>`,
+    blockType: "numbered_list",
+    command: () => undefined,
+  },
+  {
+    title: "To-do",
+    description: "Checkbox task",
+    icon: "checkSquare",
+    group: "Lists",
+    preview: `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" checked disabled />Done task</label>`,
+    blockType: "todo",
+    command: () => undefined,
+  },
+  {
+    title: "Quote",
+    description: "Blockquote for emphasis",
+    icon: "quote",
+    group: "Blocks",
+    preview: `<blockquote style="border-left:3px solid var(--color-accent);padding-left:12px;margin:0">Quoted text</blockquote>`,
+    blockType: "quote",
+    command: () => undefined,
+  },
+  {
     title: "Code",
     description: "Code block",
     icon: "codeXml",
-    group: "Basic",
+    group: "Blocks",
     preview: `<pre style="margin:0;padding:10px;border-radius:6px;background:var(--color-bg-secondary)">const value = "Motion";</pre>`,
     blockType: "code",
     command: () => undefined,
   },
+  {
+    title: "Divider",
+    description: "Horizontal rule",
+    icon: "minus",
+    group: "Blocks",
+    preview: `<hr style="border:none;border-top:1px solid var(--color-border)" />`,
+    blockType: "divider",
+    command: () => undefined,
+  },
 ];
+
+const blockAttrs = {
+  id: { default: null },
+};
+
+const inlineBlockAttrs = {
+  ...blockAttrs,
+  blockType: { default: "paragraph" },
+};
+
+const nodes: Record<string, NodeSpec> = {
+  doc: { content: "block+" },
+  text: { group: "inline" },
+  hard_break: {
+    inline: true,
+    group: "inline",
+    selectable: false,
+    parseDOM: [{ tag: "br" }],
+    toDOM: () => ["br"],
+  },
+  paragraph: {
+    attrs: inlineBlockAttrs,
+    content: "inline*",
+    group: "block",
+    parseDOM: [{ tag: "p" }],
+    toDOM: (node) => ["p", { "data-block-id": node.attrs.id }, 0],
+  },
+  heading: {
+    attrs: { ...blockAttrs, level: { default: 1 } },
+    content: "inline*",
+    group: "block",
+    defining: true,
+    parseDOM: [1, 2, 3].map((level) => ({
+      tag: `h${level}`,
+      attrs: { level },
+    })),
+    toDOM: (node) => [`h${node.attrs.level}`, { "data-block-id": node.attrs.id }, 0],
+  },
+  blockquote: {
+    attrs: blockAttrs,
+    content: "inline*",
+    group: "block",
+    defining: true,
+    parseDOM: [{ tag: "blockquote" }],
+    toDOM: (node) => ["blockquote", { "data-block-id": node.attrs.id }, 0],
+  },
+  code_block: {
+    attrs: blockAttrs,
+    content: "text*",
+    marks: "",
+    group: "block",
+    code: true,
+    defining: true,
+    parseDOM: [{ tag: "pre", preserveWhitespace: "full" }],
+    toDOM: (node) => ["pre", { "data-block-id": node.attrs.id }, ["code", 0]],
+  },
+  horizontal_rule: {
+    attrs: blockAttrs,
+    group: "block",
+    parseDOM: [{ tag: "hr" }],
+    toDOM: (node) => ["hr", { "data-block-id": node.attrs.id }],
+  },
+  bullet_list: {
+    attrs: blockAttrs,
+    content: "list_item+",
+    group: "block",
+    parseDOM: [{ tag: "ul" }],
+    toDOM: (node) => ["ul", { "data-block-id": node.attrs.id }, 0],
+  },
+  ordered_list: {
+    attrs: { ...blockAttrs, order: { default: 1 } },
+    content: "list_item+",
+    group: "block",
+    parseDOM: [{ tag: "ol" }],
+    toDOM: (node) => ["ol", { "data-block-id": node.attrs.id, start: node.attrs.order }, 0],
+  },
+  list_item: {
+    content: "paragraph block*",
+    defining: true,
+    parseDOM: [{ tag: "li" }],
+    toDOM: () => ["li", 0],
+  },
+  todo: {
+    attrs: { ...blockAttrs, checked: { default: false } },
+    content: "inline*",
+    group: "block",
+    parseDOM: [{ tag: "label[data-type='todo']" }],
+    toDOM: (node) => [
+      "label",
+      { "data-type": "todo", "data-block-id": node.attrs.id },
+      ["input", { type: "checkbox", checked: node.attrs.checked ? "checked" : null, contenteditable: "false" }],
+      ["span", 0],
+    ],
+  },
+};
+
+const stage1Schema = new Schema({
+  nodes,
+  marks: basicSchema.spec.marks,
+});
 
 function safeParseProps(json: string): BlockProperties {
   try {
@@ -108,64 +273,130 @@ function stripHtml(html: string): string {
   return div.textContent?.trim() ?? "";
 }
 
-function blockNodeType(type: BlockType): "paragraph" | "heading" | "code_block" {
-  if (type === "heading_1" || type === "heading_2" || type === "heading_3") {
-    return "heading";
-  }
-  if (type === "code") return "code_block";
-  return "paragraph";
-}
-
-function headingLevel(type: BlockType): number | undefined {
-  if (type === "heading_1") return 1;
-  if (type === "heading_2") return 2;
-  if (type === "heading_3") return 3;
-  return undefined;
-}
-
-function createDoc(type: BlockType, text = ""): ProseMirrorNode {
-  const nodeType = blockNodeType(type);
-  const attrs = nodeType === "heading" ? { level: headingLevel(type) ?? 1 } : null;
-  const content = text ? [schema.text(text)] : undefined;
-  return schema.node("doc", null, [schema.node(nodeType, attrs, content)]);
-}
-
-function docFromJson(value: unknown, type: BlockType, text = ""): ProseMirrorNode {
-  if (value && typeof value === "object") {
-    try {
-      return schema.nodeFromJSON(value);
-    } catch {
-      // Fall back to the read-model text below.
-    }
-  }
-  return createDoc(type, text);
-}
-
-function getOrSeedYBlock(doc: Y.Doc, block: Block): BlockMap {
-  const blocksMap = getBlocksMap(doc);
-  const existing = blocksMap.get(block.id);
-  if (existing && typeof existing === "object" && "set" in existing) {
-    return existing as BlockMap;
-  }
-
-  const props = safeParseProps(block.properties);
-  const yBlock = new Y.Map<unknown>();
-  yBlock.set("id", block.id);
-  yBlock.set("type", block.type);
-  yBlock.set("text", props.text ?? "");
-  yBlock.set("pm", props.pm ?? createDoc(block.type, String(props.text ?? "")).toJSON());
-  blocksMap.set(block.id, yBlock);
-  return yBlock;
-}
-
 function getBlockText(block: Block): string {
-  const props = safeParseProps(block.properties);
-  return String(props.text ?? "");
+  return String(safeParseProps(block.properties).text ?? "");
 }
 
 function getPageTitle(page: Block | undefined): string {
   if (!page) return "Untitled";
   return String(safeParseProps(page.properties).text ?? "Untitled");
+}
+
+function normalizeType(type: BlockType): Stage1BlockType {
+  return STAGE_1_TYPES.has(type) ? (type as Stage1BlockType) : "paragraph";
+}
+
+function headingLevel(type: Stage1BlockType): number {
+  if (type === "heading_1") return 1;
+  if (type === "heading_2") return 2;
+  if (type === "heading_3") return 3;
+  return 1;
+}
+
+function nodeTypeToBlockType(node: ProseMirrorNode): Stage1BlockType {
+  if (node.type.name === "heading") {
+    return `heading_${node.attrs.level || 1}` as Stage1BlockType;
+  }
+  if (node.type.name === "bullet_list") return "bulleted_list";
+  if (node.type.name === "ordered_list") return "numbered_list";
+  if (node.type.name === "blockquote") return "quote";
+  if (node.type.name === "code_block") return "code";
+  if (node.type.name === "horizontal_rule") return "divider";
+  if (node.type.name === "todo") return "todo";
+  return "paragraph";
+}
+
+function makeInline(text: string): ProseMirrorNode[] | undefined {
+  return text ? [stage1Schema.text(text)] : undefined;
+}
+
+function blockToNode(block: Block, text = getBlockText(block)): ProseMirrorNode {
+  const type = normalizeType(block.type);
+  const props = safeParseProps(block.properties);
+
+  switch (type) {
+    case "heading_1":
+    case "heading_2":
+    case "heading_3":
+      return stage1Schema.nodes.heading.create({ id: block.id, level: headingLevel(type) }, makeInline(text));
+    case "bulleted_list":
+      return stage1Schema.nodes.bullet_list.create(
+        { id: block.id },
+        stage1Schema.nodes.list_item.create(null, stage1Schema.nodes.paragraph.create(null, makeInline(text))),
+      );
+    case "numbered_list":
+      return stage1Schema.nodes.ordered_list.create(
+        { id: block.id, order: 1 },
+        stage1Schema.nodes.list_item.create(null, stage1Schema.nodes.paragraph.create(null, makeInline(text))),
+      );
+    case "todo":
+      return stage1Schema.nodes.todo.create({ id: block.id, checked: Boolean(props.checked) }, makeInline(text));
+    case "quote":
+      return stage1Schema.nodes.blockquote.create({ id: block.id }, makeInline(text));
+    case "code":
+      return stage1Schema.nodes.code_block.create({ id: block.id }, makeInline(text));
+    case "divider":
+      return stage1Schema.nodes.horizontal_rule.create({ id: block.id });
+    default:
+      return stage1Schema.nodes.paragraph.create({ id: block.id, blockType: "paragraph" }, makeInline(text));
+  }
+}
+
+function makeNode(id: string, type: Stage1BlockType, text = "", checked = false): ProseMirrorNode {
+  return blockToNode({
+    id,
+    parent_id: null,
+    type,
+    properties: JSON.stringify({ text, checked }),
+    position: 0,
+    workspace_id: "",
+    created_at: "",
+    updated_at: "",
+  });
+}
+
+function pageDocFromBlocks(blocks: Block[]): ProseMirrorNode {
+  const nodes = blocks.length > 0
+    ? blocks.map((block) => blockToNode(block))
+    : [stage1Schema.nodes.paragraph.create({ id: "empty", blockType: "paragraph" })];
+  return stage1Schema.nodes.doc.create(null, nodes);
+}
+
+function topBlocks(doc: ProseMirrorNode): TopBlock[] {
+  const blocks: TopBlock[] = [];
+  let pos = 0;
+  doc.forEach((node, _offset, index) => {
+    blocks.push({ node, pos, index });
+    pos += node.nodeSize;
+  });
+  return blocks;
+}
+
+function topBlockAt(doc: ProseMirrorNode, position: number): TopBlock | null {
+  return topBlocks(doc).find((block) => position >= block.pos && position <= block.pos + block.node.nodeSize) ?? null;
+}
+
+function textStartOffset(node: ProseMirrorNode): number {
+  if (node.type.name === "bullet_list" || node.type.name === "ordered_list") return 3;
+  return 1;
+}
+
+function textPos(top: TopBlock, offset: number): number {
+  return top.pos + textStartOffset(top.node) + offset;
+}
+
+function textOffset(view: EditorView, top: TopBlock): number {
+  return Math.max(0, view.state.selection.from - top.pos - textStartOffset(top.node));
+}
+
+function setEditorDoc(view: EditorView, doc: ProseMirrorNode, position?: number): void {
+  const state = EditorState.create({
+    doc,
+    plugins: view.state.plugins,
+    selection: position === undefined ? Selection.near(doc.resolve(1)) : Selection.near(doc.resolve(position)),
+  });
+  view.updateState(state);
+  requestAnimationFrame(() => view.focus());
 }
 
 function slashQuery(text: string): string | null {
@@ -177,149 +408,17 @@ function removeSlashTrigger(text: string): string {
   return text.replace(/(^| )\/[^\s]*$/, "$1");
 }
 
-function setViewDoc(view: EditorView, doc: ProseMirrorNode, cursorOffset: number): void {
-  const state = EditorState.create({
-    doc,
-    plugins: view.state.plugins,
-    selection: TextSelection.create(doc, Math.max(1, cursorOffset + 1)),
-  });
-  view.updateState(state);
-  requestAnimationFrame(() => view.focus());
-}
-
-function VanillaProseMirrorBlock({
-  block,
-  pageDoc,
-  autoFocus,
-  locked,
-  onEnter,
-  onKeyDown,
-  onPersist,
-  onRegisterView,
-  onSlashChange,
-  onSlashClose,
-}: {
-  block: Block;
-  pageDoc: Y.Doc;
-  autoFocus: boolean;
-  locked: boolean;
-  onEnter: () => void;
-  onKeyDown: (blockId: string, view: EditorView, event: KeyboardEvent) => boolean;
-  onPersist: (block: Block, doc: ProseMirrorNode, text: string) => void;
-  onRegisterView: (blockId: string, view: EditorView | null) => void;
-  onSlashChange: (blockId: string, query: string, clientRect: DOMRect) => void;
-  onSlashClose: (blockId: string) => void;
-}) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const viewRef = useRef<EditorView | null>(null);
-  const lockedRef = useRef(locked);
-  const enterRef = useRef(onEnter);
-  const keyDownRef = useRef(onKeyDown);
-  const persistRef = useRef(onPersist);
-  const registerViewRef = useRef(onRegisterView);
-  const slashChangeRef = useRef(onSlashChange);
-  const slashCloseRef = useRef(onSlashClose);
-  lockedRef.current = locked;
-  enterRef.current = onEnter;
-  keyDownRef.current = onKeyDown;
-  persistRef.current = onPersist;
-  registerViewRef.current = onRegisterView;
-  slashChangeRef.current = onSlashChange;
-  slashCloseRef.current = onSlashClose;
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-
-    const yBlock = getOrSeedYBlock(pageDoc, block);
-    const state = EditorState.create({
-      doc: docFromJson(yBlock.get("pm"), block.type, getBlockText(block)),
-      plugins: [
-        history(),
-        keymap({
-          "Mod-b": toggleMark(schema.marks.strong),
-          "Mod-i": toggleMark(schema.marks.em),
-          "Mod-z": undo,
-          "Mod-y": redo,
-          "Shift-Mod-z": redo,
-          Enter: () => {
-            enterRef.current();
-            return true;
-          },
-        }),
-        keymap(baseKeymap),
-      ],
-    });
-
-    const view = new EditorView(host, {
-      state,
-      editable: () => !lockedRef.current,
-      handleKeyDown: (activeView, event) => keyDownRef.current(block.id, activeView, event),
-      dispatchTransaction(transaction) {
-        const nextState = view.state.apply(transaction);
-        view.updateState(nextState);
-        if (!transaction.docChanged) return;
-
-        const text = nextState.doc.textContent;
-        const query = slashQuery(text);
-        yBlock.set("type", block.type);
-        yBlock.set("text", text);
-        yBlock.set("pm", nextState.doc.toJSON());
-        if (query === null) {
-          slashCloseRef.current(block.id);
-        } else {
-          try {
-            const rect = view.coordsAtPos(nextState.selection.from);
-            slashChangeRef.current(
-              block.id,
-              query,
-              new DOMRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top),
-            );
-          } catch {
-            slashCloseRef.current(block.id);
-          }
-        }
-        persistRef.current(block, nextState.doc, text);
-      },
-    });
-
-    viewRef.current = view;
-    registerViewRef.current(block.id, view);
-    if (autoFocus) {
-      requestAnimationFrame(() => view.focus());
-    }
-
-    return () => {
-      registerViewRef.current(block.id, null);
-      view.destroy();
-      viewRef.current = null;
-    };
-  }, [block.id, block.type, pageDoc]);
-
-  useEffect(() => {
-    viewRef.current?.setProps({ editable: () => !locked });
-  }, [locked]);
-
-  useEffect(() => {
-    if (autoFocus) {
-      requestAnimationFrame(() => viewRef.current?.focus());
-    }
-  }, [autoFocus]);
-
-  return (
-    <div
-      className={cn(
-        "motion-block-row group flex min-h-8 items-start gap-2 px-8",
-        locked && "opacity-80",
-      )}
-      data-block-id={block.id}
-    >
-      <div className="mt-1.5 h-4 w-4 shrink-0 rounded text-[var(--color-text-tertiary)] opacity-0 transition-opacity group-hover:opacity-100">
-        ::
-      </div>
-      <div ref={hostRef} className="motion-prosemirror-block min-w-0 flex-1" />
-    </div>
-  );
+function syncYBlock(doc: Y.Doc, id: string, type: Stage1BlockType, text: string, pm: unknown): void {
+  const blocksMap = getBlocksMap(doc);
+  const existing = blocksMap.get(id);
+  const yBlock = existing && typeof existing === "object" && "set" in existing
+    ? existing as Y.Map<unknown>
+    : new Y.Map<unknown>();
+  yBlock.set("id", id);
+  yBlock.set("type", type);
+  yBlock.set("text", text);
+  yBlock.set("pm", pm);
+  blocksMap.set(id, yBlock);
 }
 
 export function BlockEditor({ pageId }: BlockEditorProps) {
@@ -337,14 +436,25 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const workspaceId = page?.workspace_id ?? "";
   const pageProps = page ? safeParseProps(page.properties) : {};
   const pageHistory = usePageHistory();
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const viewsRef = useRef(new Map<string, EditorView>());
+  const editorHostRef = useRef<HTMLDivElement>(null);
+  const editorViewRef = useRef<EditorView | null>(null);
   const slashMenuRef = useRef<SlashMenuRef>(null);
+  const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const pageDocRef = useRef<Y.Doc | null>(null);
+  const lockedRef = useRef(false);
+  const slashStateRef = useRef<SlashState | null>(null);
+  const contentBlocksRef = useRef<Block[]>([]);
   const [pageDoc, setPageDoc] = useState<Y.Doc | null>(null);
   const [locked, setLocked] = useState(false);
-  const [focusBlockId, setFocusBlockId] = useState<string | null>(null);
   const [slashState, setSlashState] = useState<SlashState | null>(null);
+
+  useEffect(() => {
+    lockedRef.current = locked;
+  }, [locked]);
+
+  useEffect(() => {
+    slashStateRef.current = slashState;
+  }, [slashState]);
 
   useEffect(() => {
     pageHistory.push(pageId);
@@ -354,7 +464,10 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   useEffect(() => {
     let cancelled = false;
     getOrCreateDoc(pageId).then((doc) => {
-      if (!cancelled) setPageDoc(doc);
+      if (!cancelled) {
+        pageDocRef.current = doc;
+        setPageDoc(doc);
+      }
     });
     return () => {
       cancelled = true;
@@ -367,22 +480,20 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     void loadChildren(workspaceId, pageId).then(async (children) => {
       const editableBlocks = children.filter((child) => child.type !== "page");
       if (editableBlocks.length > 0) return;
-
-      const legacyText = stripHtml(String(pageProps.content ?? EMPTY_PARAGRAPH));
-      const firstBlock = await createBlock({
+      await createBlock({
         parentId: pageId,
         type: "paragraph",
-        properties: { text: legacyText },
+        properties: { text: stripHtml(String(pageProps.content ?? EMPTY_PARAGRAPH)) },
         workspaceId,
       });
-      setFocusBlockId(firstBlock.id);
     });
   }, [createBlock, loadChildren, pageId, pageProps.content, workspaceId]);
 
   const contentBlocks = useMemo(
-    () => getChildren(pageId).filter((block) => block.type !== "page"),
+    () => getChildren(pageId).filter((block) => block.type !== "page").sort((a, b) => a.position - b.position),
     [blocks, getChildren, pageId],
   );
+  contentBlocksRef.current = contentBlocks;
 
   const breadcrumbs = useMemo(
     () => getBreadcrumbs(pageId),
@@ -394,56 +505,245 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     return text ? text.split(/\s+/).filter(Boolean).length : 0;
   }, [contentBlocks]);
 
-  const rowVirtualizer = useVirtualizer({
-    count: contentBlocks.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => 44,
-    overscan: 10,
-  });
+  const persistNode = useCallback((id: string, node: ProseMirrorNode) => {
+    const doc = pageDocRef.current;
+    if (!doc) return;
+    const block = useBlockStore.getState().blocks.get(id);
+    if (!block) return;
 
-  const registerView = useCallback((blockId: string, view: EditorView | null) => {
-    if (view) {
-      viewsRef.current.set(blockId, view);
-    } else {
-      viewsRef.current.delete(blockId);
+    const type = nodeTypeToBlockType(node);
+    const text = node.textContent;
+    const properties = {
+      ...safeParseProps(block.properties),
+      text,
+      checked: node.type.name === "todo" ? Boolean(node.attrs.checked) : undefined,
+      pm: node.toJSON(),
+    };
+    syncYBlock(doc, id, type, text, node.toJSON());
+
+    const existing = saveTimers.current.get(id);
+    if (existing) clearTimeout(existing);
+    saveTimers.current.set(id, setTimeout(() => {
+      saveTimers.current.delete(id);
+      void updateBlock(id, { type, properties });
+    }, 350));
+  }, [updateBlock]);
+
+  const persistDocument = useCallback((doc: ProseMirrorNode) => {
+    doc.forEach((node) => {
+      const id = node.attrs.id as string | null;
+      if (id && id !== "empty") persistNode(id, node);
+    });
+  }, [persistNode]);
+
+  const splitBlock = useCallback(async (view: EditorView, top: TopBlock) => {
+    if (!workspaceId || !pageDocRef.current) return true;
+    const block = contentBlocksRef.current.find((item) => item.id === top.node.attrs.id);
+    if (!block || top.node.type.name === "horizontal_rule") return true;
+
+    const offset = textOffset(view, top);
+    const leading = top.node.textContent.slice(0, offset);
+    const trailing = top.node.textContent.slice(offset);
+    const type = nodeTypeToBlockType(top.node);
+
+    await Promise.all(
+      contentBlocksRef.current
+        .slice(top.index + 1)
+        .map((item) => updateBlock(item.id, { position: item.position + 1 })),
+    );
+    const newBlock = await createBlock({
+      parentId: pageId,
+      type,
+      properties: { text: trailing, pm: makeNode("", type, trailing).toJSON() },
+      position: block.position + 1,
+      workspaceId,
+    });
+
+    const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index
+      ? blockToNode(block, leading)
+      : item.node);
+    nextNodes.splice(top.index + 1, 0, blockToNode(newBlock, trailing));
+    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const inserted = topBlocks(nextDoc)[top.index + 1];
+    setSlashState(null);
+    setEditorDoc(view, nextDoc, textPos(inserted, 0));
+    persistNode(block.id, nextNodes[top.index]);
+    syncYBlock(pageDocRef.current, newBlock.id, type, trailing, nextNodes[top.index + 1].toJSON());
+    return true;
+  }, [createBlock, pageId, persistNode, updateBlock, workspaceId]);
+
+  const mergeWithPrevious = useCallback(async (view: EditorView, top: TopBlock) => {
+    if (top.index <= 0 || textOffset(view, top) !== 0 || !pageDocRef.current) return false;
+    const currentId = top.node.attrs.id as string | null;
+    if (!currentId || currentId === "empty") return false;
+
+    const previous = topBlocks(view.state.doc)[top.index - 1];
+    const previousId = previous.node.attrs.id as string | null;
+    if (!previousId || previous.node.type.name === "horizontal_rule") return false;
+
+    const currentBlock = contentBlocksRef.current.find((item) => item.id === currentId);
+    const previousBlock = contentBlocksRef.current.find((item) => item.id === previousId);
+    if (!currentBlock || !previousBlock) return false;
+
+    const mergeOffset = previous.node.textContent.length;
+    const mergedText = `${previous.node.textContent}${top.node.textContent}`;
+    const mergedNode = blockToNode(previousBlock, mergedText);
+    const nextNodes = topBlocks(view.state.doc)
+      .filter((item) => item.index !== top.index)
+      .map((item) => item.index === previous.index ? mergedNode : item.node);
+    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextPrevious = topBlocks(nextDoc)[previous.index];
+
+    setSlashState(null);
+    setEditorDoc(view, nextDoc, textPos(nextPrevious, mergeOffset));
+    persistNode(previousId, mergedNode);
+    getBlocksMap(pageDocRef.current).delete(currentId);
+    await deleteBlock(currentId);
+    return true;
+  }, [deleteBlock, persistNode]);
+
+  const applySlashCommand = useCallback((item: SlashCommandItem) => {
+    const view = editorViewRef.current;
+    if (!view) return;
+    const top = topBlockAt(view.state.doc, view.state.selection.from);
+    if (!top) return;
+    const id = top.node.attrs.id as string | null;
+    const block = contentBlocksRef.current.find((item) => item.id === id);
+    if (!id || !block) return;
+
+    const localItem = item as LocalSlashItem;
+    const nextText = removeSlashTrigger(top.node.textContent);
+    const nextNode = blockToNode({ ...block, type: localItem.blockType }, nextText);
+    const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
+    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextTop = topBlocks(nextDoc)[top.index];
+
+    setSlashState(null);
+    setEditorDoc(view, nextDoc, textPos(nextTop, nextText.length));
+    persistNode(id, nextNode);
+  }, [persistNode]);
+
+  const handleKeyDown = useCallback((view: EditorView, event: KeyboardEvent): boolean => {
+    const top = topBlockAt(view.state.doc, view.state.selection.from);
+    if (!top) return false;
+
+    if (slashStateRef.current) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSlashState(null);
+        view.focus();
+        return true;
+      }
+      if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+        return slashMenuRef.current?.onKeyDown(event) ?? false;
+      }
+      if (event.key === "Enter" && !event.shiftKey) {
+        return slashMenuRef.current?.onKeyDown(event) ?? false;
+      }
     }
-  }, []);
 
-  const closeSlashMenu = useCallback((blockId: string) => {
-    setSlashState((state) => (state?.blockId === blockId ? null : state));
-  }, []);
+    if (event.key === "Backspace" && view.state.selection.empty && textOffset(view, top) === 0) {
+      event.preventDefault();
+      void mergeWithPrevious(view, top);
+      return true;
+    }
 
-  const openSlashMenu = useCallback(
-    (blockId: string, query: string, clientRect: DOMRect) => {
-      setSlashState({ blockId, query, clientRect });
-    },
-    [],
-  );
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (event.shiftKey) {
+        const hardBreak = stage1Schema.nodes.hard_break.create();
+        view.dispatch(view.state.tr.replaceSelectionWith(hardBreak).scrollIntoView());
+        return true;
+      }
+      void splitBlock(view, top);
+      return true;
+    }
 
-  const persistBlock = useCallback(
-    (block: Block, doc: ProseMirrorNode, text: string) => {
-      const existing = saveTimers.current.get(block.id);
-      if (existing) clearTimeout(existing);
+    return false;
+  }, [mergeWithPrevious, splitBlock]);
 
-      saveTimers.current.set(
-        block.id,
-        setTimeout(() => {
-          saveTimers.current.delete(block.id);
-          const props = safeParseProps(
-            useBlockStore.getState().blocks.get(block.id)?.properties ?? "{}",
-          );
-          void useBlockStore.getState().updateBlock(block.id, {
-            properties: {
-              ...props,
-              text,
-              pm: doc.toJSON(),
-            },
+  useEffect(() => {
+    const host = editorHostRef.current;
+    if (!host || !pageDoc) return;
+
+    const view = new EditorView(host, {
+      state: EditorState.create({
+        doc: pageDocFromBlocks(contentBlocks),
+        plugins: [
+          history(),
+          keymap({
+            "Mod-b": toggleMark(stage1Schema.marks.strong),
+            "Mod-i": toggleMark(stage1Schema.marks.em),
+            "Mod-z": undo,
+            "Mod-y": redo,
+            "Shift-Mod-z": redo,
+          }),
+          keymap(baseKeymap),
+        ],
+      }),
+      editable: () => !lockedRef.current,
+      handleKeyDown,
+      handleClick(view, _pos, event) {
+        const target = event.target as HTMLElement;
+        const checkbox = target.closest("input[type='checkbox']");
+        const blockEl = target.closest("[data-block-id]");
+        const id = blockEl?.getAttribute("data-block-id");
+        if (!checkbox || !id) return false;
+        const top = topBlocks(view.state.doc).find((item) => item.node.attrs.id === id);
+        if (!top || top.node.type.name !== "todo") return false;
+
+        const checked = (checkbox as HTMLInputElement).checked;
+        const nextNode = stage1Schema.nodes.todo.create({ id, checked }, top.node.content);
+        const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
+        const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+        view.updateState(EditorState.create({ doc: nextDoc, plugins: view.state.plugins, selection: view.state.selection }));
+        persistNode(id, nextNode);
+        return false;
+      },
+      dispatchTransaction(transaction) {
+        const nextState = view.state.apply(transaction);
+        view.updateState(nextState);
+        if (!transaction.docChanged) return;
+
+        persistDocument(nextState.doc);
+        const top = topBlockAt(nextState.doc, nextState.selection.from);
+        const query = top ? slashQuery(top.node.textContent) : null;
+        if (!query) {
+          setSlashState(null);
+          return;
+        }
+        try {
+          const rect = view.coordsAtPos(nextState.selection.from);
+          setSlashState({
+            query,
+            clientRect: new DOMRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top),
           });
-        }, 400),
-      );
-    },
-    [],
-  );
+        } catch {
+          setSlashState(null);
+        }
+      },
+    });
+
+    editorViewRef.current = view;
+    return () => {
+      editorViewRef.current = null;
+      view.destroy();
+    };
+  }, [handleKeyDown, pageDoc, persistDocument, persistNode]);
+
+  useEffect(() => {
+    const view = editorViewRef.current;
+    if (!view || contentBlocks.length === 0) return;
+    const onlyEmptyPlaceholder = view.state.doc.childCount === 1
+      && view.state.doc.firstChild?.attrs.id === "empty";
+    if (onlyEmptyPlaceholder) {
+      setEditorDoc(view, pageDocFromBlocks(contentBlocks), 1);
+    }
+  }, [contentBlocks]);
+
+  useEffect(() => {
+    editorViewRef.current?.setProps({ editable: () => !locked });
+  }, [locked]);
 
   useEffect(() => {
     const timers = saveTimers.current;
@@ -453,209 +753,10 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     };
   }, []);
 
-  const createParagraph = useCallback(
-    async (afterBlock?: Block) => {
-      if (!workspaceId) return;
-      const position = afterBlock
-        ? afterBlock.position + 1
-        : contentBlocks.length;
-      const block = await createBlock({
-        parentId: pageId,
-        type: "paragraph",
-        properties: { text: "" },
-        position,
-        workspaceId,
-      });
-      setFocusBlockId(block.id);
-      requestAnimationFrame(() => {
-        rowVirtualizer.scrollToIndex(position, { align: "start" });
-      });
-    },
-    [contentBlocks.length, createBlock, pageId, rowVirtualizer, workspaceId],
-  );
-
-  const replaceBlock = useCallback(
-    (block: Block, type: BlockType, text: string, cursorOffset?: number) => {
-      if (!pageDoc) return;
-      const doc = createDoc(type, text);
-      const yBlock = getOrSeedYBlock(pageDoc, block);
-      yBlock.set("type", type);
-      yBlock.set("text", text);
-      yBlock.set("pm", doc.toJSON());
-      void updateBlock(block.id, {
-        type,
-        properties: {
-          ...safeParseProps(block.properties),
-          text,
-          pm: doc.toJSON(),
-        },
-      });
-
-      const view = viewsRef.current.get(block.id);
-      if (view && cursorOffset !== undefined) {
-        setViewDoc(view, doc, cursorOffset);
-      }
-    },
-    [pageDoc, updateBlock],
-  );
-
-  const splitBlock = useCallback(
-    async (blockId: string, view: EditorView) => {
-      if (!workspaceId || !pageDoc) return;
-      const block = useBlockStore.getState().blocks.get(blockId);
-      if (!block) return;
-
-      const index = contentBlocks.findIndex((item) => item.id === blockId);
-      const cursorOffset = view.state.selection.$from.parentOffset;
-      const text = view.state.doc.textContent;
-      const leadingText = text.slice(0, cursorOffset);
-      const trailingText = text.slice(cursorOffset);
-      const newPosition = block.position + 1;
-
-      replaceBlock(block, block.type, leadingText);
-      await Promise.all(
-        contentBlocks
-          .slice(index + 1)
-          .map((item) => updateBlock(item.id, { position: item.position + 1 })),
-      );
-      const newBlock = await createBlock({
-        parentId: pageId,
-        type: block.type,
-        properties: { text: trailingText, pm: createDoc(block.type, trailingText).toJSON() },
-        position: newPosition,
-        workspaceId,
-      });
-      getOrSeedYBlock(pageDoc, newBlock);
-      setSlashState(null);
-      setFocusBlockId(newBlock.id);
-      requestAnimationFrame(() => {
-        rowVirtualizer.scrollToIndex(index + 1, { align: "start" });
-      });
-    },
-    [contentBlocks, createBlock, pageDoc, pageId, replaceBlock, rowVirtualizer, updateBlock, workspaceId],
-  );
-
-  const mergeWithPreviousBlock = useCallback(
-    async (blockId: string, view: EditorView) => {
-      if (!pageDoc || view.state.selection.$from.parentOffset !== 0) return false;
-
-      const index = contentBlocks.findIndex((item) => item.id === blockId);
-      if (index <= 0) return false;
-
-      const block = contentBlocks[index];
-      const previous = contentBlocks[index - 1];
-      const previousText = getBlockText(previous);
-      const currentText = view.state.doc.textContent;
-      const mergeOffset = previousText.length;
-      const mergedText = `${previousText}${currentText}`;
-      const mergedDoc = createDoc(previous.type, mergedText);
-      const previousYBlock = getOrSeedYBlock(pageDoc, previous);
-      previousYBlock.set("type", previous.type);
-      previousYBlock.set("text", mergedText);
-      previousYBlock.set("pm", mergedDoc.toJSON());
-      getBlocksMap(pageDoc).delete(block.id);
-
-      setSlashState(null);
-      await updateBlock(previous.id, {
-        properties: {
-          ...safeParseProps(previous.properties),
-          text: mergedText,
-          pm: mergedDoc.toJSON(),
-        },
-      });
-      await deleteBlock(block.id);
-
-      setFocusBlockId(previous.id);
-      requestAnimationFrame(() => {
-        rowVirtualizer.scrollToIndex(index - 1, { align: "start" });
-        const previousView = viewsRef.current.get(previous.id);
-        if (previousView) {
-          setViewDoc(previousView, mergedDoc, mergeOffset);
-        }
-      });
-      return true;
-    },
-    [contentBlocks, deleteBlock, pageDoc, rowVirtualizer, updateBlock],
-  );
-
-  const handleBlockKeyDown = useCallback(
-    (blockId: string, view: EditorView, event: KeyboardEvent) => {
-      if (slashState?.blockId === blockId) {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setSlashState(null);
-          viewsRef.current.get(blockId)?.focus();
-          return true;
-        }
-        if (["ArrowUp", "ArrowDown"].includes(event.key)) {
-          return slashMenuRef.current?.onKeyDown(event) ?? false;
-        }
-      }
-
-      if (event.key === "Backspace" && view.state.selection.empty) {
-        if (view.state.selection.$from.parentOffset === 0) {
-          event.preventDefault();
-          void mergeWithPreviousBlock(blockId, view);
-          return true;
-        }
-      }
-
-      if (event.key === "Enter") {
-        if (slashState?.blockId === blockId && !event.shiftKey) {
-          return slashMenuRef.current?.onKeyDown(event) ?? false;
-        }
-        event.preventDefault();
-        if (event.shiftKey) {
-          const hardBreak = schema.nodes.hard_break?.create();
-          if (hardBreak) {
-            view.dispatch(view.state.tr.replaceSelectionWith(hardBreak).scrollIntoView());
-          }
-          return true;
-        }
-        void splitBlock(blockId, view);
-        return true;
-      }
-
-      return false;
-    },
-    [mergeWithPreviousBlock, slashState?.blockId, splitBlock],
-  );
-
-  const applySlashCommand = useCallback(
-    (item: SlashCommandItem) => {
-      if (!slashState || !pageDoc) return;
-      const localItem = item as LocalSlashItem;
-      const block = useBlockStore.getState().blocks.get(slashState.blockId);
-      if (!block) return;
-
-      const view = viewsRef.current.get(block.id);
-      const nextText = removeSlashTrigger(view?.state.doc.textContent ?? "");
-      const nextDoc = createDoc(localItem.blockType, nextText);
-      const yBlock = getOrSeedYBlock(pageDoc, block);
-      yBlock.set("type", localItem.blockType);
-      yBlock.set("text", nextText);
-      yBlock.set("pm", nextDoc.toJSON());
-
-      setSlashState(null);
-      setFocusBlockId(block.id);
-      void updateBlock(block.id, {
-        type: localItem.blockType,
-        properties: {
-          ...safeParseProps(block.properties),
-          text: nextText,
-          pm: nextDoc.toJSON(),
-        },
-      }).then(() => {
-        requestAnimationFrame(() => viewsRef.current.get(block.id)?.focus());
-      });
-    },
-    [pageDoc, slashState, updateBlock],
-  );
-
   const handleTitleChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
       if (!page) return;
-      updateBlock(pageId, {
+      void updateBlock(pageId, {
         properties: { ...pageProps, text: e.target.value },
       });
     },
@@ -664,7 +765,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
   const handleEmojiChange = useCallback(
     (emoji: string | undefined) => {
-      updateBlock(pageId, {
+      void updateBlock(pageId, {
         properties: { ...pageProps, emoji },
       });
     },
@@ -673,7 +774,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
   const handleCoverChange = useCallback(
     (cover: string | undefined) => {
-      updateBlock(pageId, {
+      void updateBlock(pageId, {
         properties: { ...pageProps, cover },
       });
     },
@@ -682,11 +783,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
   if (!page || !pageDoc) return null;
 
-  const virtualItems = rowVirtualizer.getVirtualItems();
   const title = getPageTitle(page);
-  const slashItems = slashState
-    ? filterSlashItems(LOCAL_SLASH_ITEMS, slashState.query)
-    : [];
+  const slashItems = slashState ? filterSlashItems(LOCAL_SLASH_ITEMS, slashState.query) : [];
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -721,16 +819,10 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           const isLast = index === breadcrumbs.length - 1;
           return (
             <span key={crumb.id} className="flex min-w-0 items-center gap-1">
-              {index === 0 && (
-                <FileText size={12} className="shrink-0 text-[var(--color-accent)]" />
-              )}
-              {index > 0 && (
-                <ChevronRight size={10} className="shrink-0 text-[var(--color-text-muted)]/50" />
-              )}
+              {index === 0 && <FileText size={12} className="shrink-0 text-[var(--color-accent)]" />}
+              {index > 0 && <ChevronRight size={10} className="shrink-0 text-[var(--color-text-muted)]/50" />}
               {isLast ? (
-                <span className="max-w-[200px] truncate text-[var(--color-text-secondary)]">
-                  {crumbTitle}
-                </span>
+                <span className="max-w-[200px] truncate text-[var(--color-text-secondary)]">{crumbTitle}</span>
               ) : (
                 <button
                   onClick={() => void openPage(workspaceId, crumb.id)}
@@ -786,52 +878,9 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         />
       </div>
 
-      <div ref={scrollRef} className="motion-block-editor flex-1 overflow-y-auto overflow-x-hidden">
-        <div
-          className="relative mx-auto w-full max-w-[720px] pb-24"
-          style={{ height: rowVirtualizer.getTotalSize() + 72 }}
-        >
-          {virtualItems.map((virtualItem) => {
-            const block = contentBlocks[virtualItem.index];
-            if (!block) return null;
-            return (
-              <div
-                key={block.id}
-                data-index={virtualItem.index}
-                ref={rowVirtualizer.measureElement}
-                className="absolute left-0 top-0 w-full"
-                style={{ transform: `translateY(${virtualItem.start}px)` }}
-              >
-                <VanillaProseMirrorBlock
-                  block={block}
-                  pageDoc={pageDoc}
-                  autoFocus={focusBlockId === block.id}
-                  locked={locked}
-                  onKeyDown={handleBlockKeyDown}
-                  onEnter={() => void createParagraph(block)}
-                  onPersist={persistBlock}
-                  onRegisterView={registerView}
-                  onSlashChange={openSlashMenu}
-                  onSlashClose={closeSlashMenu}
-                />
-              </div>
-            );
-          })}
-
-          <div
-            className="absolute left-0 w-full px-12 pt-4"
-            style={{ transform: `translateY(${rowVirtualizer.getTotalSize()}px)` }}
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 gap-2 text-[var(--color-text-muted)]"
-              onClick={() => void createParagraph()}
-            >
-              <Plus size={14} />
-              Add block
-            </Button>
-          </div>
+      <div className="motion-block-editor flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="motion-unified-editor mx-auto w-full max-w-[720px] px-12 pb-24">
+          <div ref={editorHostRef} />
         </div>
       </div>
 

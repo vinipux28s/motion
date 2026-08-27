@@ -163,6 +163,97 @@
   caret-color: var(--color-accent);
 }
 
+.motion-unified-editor .ProseMirror {
+  min-height: 320px;
+  color: var(--color-text);
+  font-size: 15px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+
+.motion-unified-editor .ProseMirror > * {
+  margin: 0;
+}
+
+.motion-unified-editor .ProseMirror > p,
+.motion-unified-editor .ProseMirror > h1,
+.motion-unified-editor .ProseMirror > h2,
+.motion-unified-editor .ProseMirror > h3,
+.motion-unified-editor .ProseMirror > blockquote,
+.motion-unified-editor .ProseMirror > pre,
+.motion-unified-editor .ProseMirror > ul,
+.motion-unified-editor .ProseMirror > ol,
+.motion-unified-editor .ProseMirror > label[data-type="todo"],
+.motion-unified-editor .ProseMirror > hr {
+  min-height: 32px;
+  padding: 3px 0;
+}
+
+.motion-unified-editor .ProseMirror > h1 {
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.motion-unified-editor .ProseMirror > h2 {
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.motion-unified-editor .ProseMirror > h3 {
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.motion-unified-editor .ProseMirror > ul,
+.motion-unified-editor .ProseMirror > ol {
+  padding-left: 1.4rem;
+}
+
+.motion-unified-editor .ProseMirror > label[data-type="todo"] {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.motion-unified-editor .ProseMirror > label[data-type="todo"] input {
+  accent-color: var(--color-accent);
+}
+
+.motion-unified-editor .ProseMirror > label[data-type="todo"] span {
+  min-width: 0;
+  flex: 1;
+}
+
+.motion-unified-editor .ProseMirror > blockquote {
+  border-left: 3px solid var(--color-accent);
+  padding-left: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.motion-unified-editor .ProseMirror > pre {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-secondary);
+  padding: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  overflow-x: auto;
+}
+
+.motion-unified-editor .ProseMirror > hr {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  min-height: 1px;
+  margin: 0.75rem 0;
+}
+
+.motion-unified-editor .ProseMirror-focused {
+  outline: none;
+}
+
 .motion-block-row {
   contain: layout;
 }
