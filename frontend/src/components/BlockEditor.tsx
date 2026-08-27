@@ -1,87 +1,37 @@
-import { useEffect, useRef, useMemo, useCallback, useState } from "react";
-import { useEditor, EditorContent } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import Placeholder from "@tiptap/extension-placeholder";
-import TaskList from "@tiptap/extension-task-list";
-import TaskItem from "@tiptap/extension-task-item";
-import Image from "@tiptap/extension-image";
-import Highlight from "@tiptap/extension-highlight";
-import Typography from "@tiptap/extension-typography";
-import Underline from "@tiptap/extension-underline";
-import Link from "@tiptap/extension-link";
-import { TextStyle } from "@tiptap/extension-text-style";
-import Color from "@tiptap/extension-color";
-import Superscript from "@tiptap/extension-superscript";
-import Subscript from "@tiptap/extension-subscript";
-import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
-import { mergeAttributes } from "@tiptap/core";
-import { Table } from "@tiptap/extension-table";
-import TableRow from "@tiptap/extension-table-row";
-import TableCell from "@tiptap/extension-table-cell";
-import TableHeader from "@tiptap/extension-table-header";
-import { common, createLowlight } from "lowlight";
-import { Callout } from "@/extensions/callout";
-import { Details, DetailsSummary, DetailsContent } from "@/extensions/details.tsx";
-import { BlockHandle } from "@/extensions/block-handle";
-import { Audio } from "@/extensions/audio";
-import { Columns, Column } from "@/extensions/columns";
-import { WebBookmark } from "@/extensions/web-bookmark";
-import { FileBlock } from "@/extensions/file-block";
-import { MathBlock } from "@/extensions/math-block";
-import { Embed } from "@/extensions/embed";
-import { Comment } from "@/extensions/comment";
-import { Breadcrumb } from "@/extensions/breadcrumb";
-import { ButtonBlock } from "@/extensions/button-block";
-import { SyncedBlock } from "@/extensions/synced-block";
-import { EmojiNode } from "@/extensions/emoji-node";
-import { DateBlock } from "@/extensions/date-block";
-import { FormBlock } from "@/extensions/form-block";
-import { motion } from "framer-motion";
-import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock, MessageSquare } from "lucide-react";
-import {
-  SlashCommands,
-  getSlashCommandItems,
-  filterSlashItems,
-} from "@/extensions/slash-commands";
-import { createSlashMenuRenderer } from "@/extensions/slash-menu-renderer";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { EditorState } from "@tiptap/pm/state";
+import { EditorView } from "@tiptap/pm/view";
+import { schema } from "@tiptap/pm/schema-basic";
+import { baseKeymap, toggleMark } from "@tiptap/pm/commands";
+import { history, redo, undo } from "@tiptap/pm/history";
+import { keymap } from "@tiptap/pm/keymap";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import * as Y from "yjs";
+import { ArrowLeft, ArrowRight, ChevronRight, FileText, Plus } from "lucide-react";
 
+import { PageHeader } from "./PageHeader";
+import { Button } from "@/components/ui/button";
 import { useBlockStore } from "@/stores/block-store";
 import { usePageHistory } from "@/stores/page-history";
 import { useRecentsStore } from "@/stores/recents-store";
 import { cn } from "@/lib/utils";
-import type { BlockProperties } from "@/types";
-import { FloatingToolbar } from "./FloatingToolbar";
-import { TableToolbar } from "./TableToolbar";
-import { CommentsPanel } from "./CommentsPanel";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { PageHeader } from "./PageHeader";
-import { ImportDialog } from "./ImportDialog";
-import { toast } from "@/components/ui/toaster";
-import { htmlToMarkdown } from "@/lib/markdown-export";
-import { uploadToS3, isS3Configured } from "@/lib/s3-upload";
-import { connectToRemote, disconnectFromRemote, setWorkspaceId } from "@/lib/sync-engine";
-import { useUIStore } from "@/stores/ui-store";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  TooltipProvider,
-} from "@/components/ui/tooltip";
+  getBlocksMap,
+  getOrCreateDoc,
+  persistPageState,
+} from "@/lib/sync-engine";
+import type { Block, BlockProperties, BlockType } from "@/types";
 
 import "@/styles/editor.css";
-
-const SAVE_DEBOUNCE_MS = 500;
 
 interface BlockEditorProps {
   pageId: string;
 }
+
+type BlockMap = Y.Map<unknown>;
+
+const EMPTY_PARAGRAPH = "<p></p>";
 
 function safeParseProps(json: string): BlockProperties {
   try {
@@ -91,861 +41,464 @@ function safeParseProps(json: string): BlockProperties {
   }
 }
 
-function formatRelativeTime(dateString?: string): string {
-  if (!dateString) return "";
-  const date = new Date(dateString);
-  const now = new Date();
-  const diff = now.getTime() - date.getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return date.toLocaleDateString();
+function stripHtml(html: string): string {
+  const div = document.createElement("div");
+  div.innerHTML = html;
+  return div.textContent?.trim() ?? "";
 }
 
-// ── Table of Contents ─────────────────────────────────────────
-
-interface TocHeading {
-  id: string;
-  text: string;
-  level: number;
+function blockNodeType(type: BlockType): "paragraph" | "heading" | "code_block" {
+  if (type === "heading_1" || type === "heading_2" || type === "heading_3") {
+    return "heading";
+  }
+  if (type === "code") return "code_block";
+  return "paragraph";
 }
 
-function TableOfContents({ editor }: { editor: ReturnType<typeof useEditor> }) {
-  const [headings, setHeadings] = useState<TocHeading[]>([]);
+function headingLevel(type: BlockType): number | undefined {
+  if (type === "heading_1") return 1;
+  if (type === "heading_2") return 2;
+  if (type === "heading_3") return 3;
+  return undefined;
+}
 
-  useEffect(() => {
-    if (!editor) return;
+function createDoc(type: BlockType, text = ""): ProseMirrorNode {
+  const nodeType = blockNodeType(type);
+  const attrs = nodeType === "heading" ? { level: headingLevel(type) ?? 1 } : null;
+  const content = text ? [schema.text(text)] : undefined;
+  return schema.node("doc", null, [schema.node(nodeType, attrs, content)]);
+}
 
-    const extractHeadings = () => {
-      const items: TocHeading[] = [];
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name === "heading") {
-          const id = `heading-${pos}`;
-          items.push({
-            id,
-            text: node.textContent || "Untitled",
-            level: node.attrs.level as number,
-          });
-        }
-      });
-      setHeadings(items);
-    };
+function docFromJson(value: unknown, type: BlockType, text = ""): ProseMirrorNode {
+  if (value && typeof value === "object") {
+    try {
+      return schema.nodeFromJSON(value);
+    } catch {
+      // Fall back to the read-model text below.
+    }
+  }
+  return createDoc(type, text);
+}
 
-    extractHeadings();
-    editor.on("update", extractHeadings);
-    return () => { editor.off("update", extractHeadings); };
-  }, [editor]);
-
-  if (headings.length === 0) {
-    return (
-      <div className="w-56 shrink-0 border-l border-[var(--color-border)]/50 p-4">
-        <p className="text-xs text-[var(--color-text-muted)]">
-          Add headings to see a table of contents.
-        </p>
-      </div>
-    );
+function getOrSeedYBlock(doc: Y.Doc, block: Block): BlockMap {
+  const blocksMap = getBlocksMap(doc);
+  const existing = blocksMap.get(block.id);
+  if (existing && typeof existing === "object" && "set" in existing) {
+    return existing as BlockMap;
   }
 
-  return (
-    <nav className="w-56 shrink-0 border-l border-[var(--color-border)]/50 overflow-y-auto py-4 px-3">
-      <h4 className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)] mb-3">
-        On this page
-      </h4>
-      <ul className="space-y-0.5">
-        {headings.map((h) => (
-          <li key={h.id}>
-            <button
-              onClick={() => {
-                if (!editor) return;
-                // Find the heading node at position and scroll to it
-                const pos = parseInt(h.id.replace("heading-", ""), 10);
-                editor.chain().focus().setTextSelection(pos + 1).run();
-                // Scroll the heading into view
-                const { view } = editor;
-                const dom = view.domAtPos(pos + 1);
-                if (dom.node) {
-                  const el = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement;
-                  el?.scrollIntoView({ behavior: "smooth", block: "center" });
-                }
-              }}
-              className={cn(
-                "w-full text-left text-xs py-1 rounded px-2 truncate",
-                "text-[var(--color-text-muted)] hover:text-[var(--color-text)]",
-                "hover:bg-[var(--color-sidebar-hover)] transition-colors cursor-pointer",
-              )}
-              style={{ paddingLeft: `${(h.level - 1) * 12 + 8}px` }}
-              title={h.text}
-            >
-              {h.text}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
+  const props = safeParseProps(block.properties);
+  const yBlock = new Y.Map<unknown>();
+  yBlock.set("id", block.id);
+  yBlock.set("type", block.type);
+  yBlock.set("text", props.text ?? "");
+  yBlock.set("pm", props.pm ?? createDoc(block.type, String(props.text ?? "")).toJSON());
+  blocksMap.set(block.id, yBlock);
+  return yBlock;
 }
 
-// ── Floating Table Toolbar ───────────────────────────────────
+function getBlockText(block: Block): string {
+  const props = safeParseProps(block.properties);
+  return String(props.text ?? "");
+}
 
-function FloatingTableToolbar({ editor }: { editor: ReturnType<typeof useEditor> }) {
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
+function getPageTitle(page: Block | undefined): string {
+  if (!page) return "Untitled";
+  return String(safeParseProps(page.properties).text ?? "Untitled");
+}
+
+function VanillaProseMirrorBlock({
+  block,
+  pageDoc,
+  autoFocus,
+  locked,
+  onEnter,
+  onPersist,
+}: {
+  block: Block;
+  pageDoc: Y.Doc;
+  autoFocus: boolean;
+  locked: boolean;
+  onEnter: () => void;
+  onPersist: (block: Block, doc: ProseMirrorNode, text: string) => void;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const persistRef = useRef(onPersist);
+  persistRef.current = onPersist;
 
   useEffect(() => {
-    if (!editor) return;
+    const host = hostRef.current;
+    if (!host) return;
 
-    const update = () => {
-      // Find the table node the cursor is inside
-      const { selection } = editor.state;
-      const $pos = selection.$from;
+    const yBlock = getOrSeedYBlock(pageDoc, block);
+    const state = EditorState.create({
+      doc: docFromJson(yBlock.get("pm"), block.type, getBlockText(block)),
+      plugins: [
+        history(),
+        keymap({
+          "Mod-b": toggleMark(schema.marks.strong),
+          "Mod-i": toggleMark(schema.marks.em),
+          "Mod-z": undo,
+          "Mod-y": redo,
+          "Shift-Mod-z": redo,
+          Enter: () => {
+            onEnter();
+            return true;
+          },
+        }),
+        keymap(baseKeymap),
+      ],
+    });
 
-      let tableNode: HTMLElement | null = null;
-      for (let depth = $pos.depth; depth >= 0; depth--) {
-        if ($pos.node(depth).type.name === "table") {
-          const domNode = editor.view.nodeDOM($pos.before(depth));
-          if (domNode instanceof HTMLElement) {
-            tableNode = domNode;
-          }
-          break;
-        }
-      }
+    const view = new EditorView(host, {
+      state,
+      editable: () => !locked,
+      dispatchTransaction(transaction) {
+        const nextState = view.state.apply(transaction);
+        view.updateState(nextState);
+        if (!transaction.docChanged) return;
 
-      if (!tableNode) {
-        setPos(null);
-        return;
-      }
+        const text = nextState.doc.textContent;
+        yBlock.set("type", block.type);
+        yBlock.set("text", text);
+        yBlock.set("pm", nextState.doc.toJSON());
+        persistRef.current(block, nextState.doc, text);
+      },
+    });
 
-      // Position toolbar above the table, inside the scrollable container
-      const scrollContainer = editor.view.dom.closest(".overflow-y-auto");
-      if (!scrollContainer) {
-        setPos(null);
-        return;
-      }
-
-      const containerRect = scrollContainer.getBoundingClientRect();
-      const tableRect = tableNode.getBoundingClientRect();
-
-      setPos({
-        top: tableRect.top - containerRect.top + scrollContainer.scrollTop - 40,
-        left: tableRect.left - containerRect.left,
-        width: tableRect.width,
-      });
-    };
-
-    update();
-    editor.on("selectionUpdate", update);
-    editor.on("update", update);
-
-    // Also update on scroll
-    const scrollEl = editor.view.dom.closest(".overflow-y-auto");
-    const onScroll = () => update();
-    scrollEl?.addEventListener("scroll", onScroll, { passive: true });
+    viewRef.current = view;
+    if (autoFocus) {
+      requestAnimationFrame(() => view.focus());
+    }
 
     return () => {
-      editor.off("selectionUpdate", update);
-      editor.off("update", update);
-      scrollEl?.removeEventListener("scroll", onScroll);
+      view.destroy();
+      viewRef.current = null;
     };
-  }, [editor]);
+  }, [autoFocus, block.id, block.type, locked, onEnter, pageDoc]);
 
-  if (!pos || !editor) return null;
+  useEffect(() => {
+    viewRef.current?.setProps({ editable: () => !locked });
+  }, [locked]);
 
   return (
     <div
-      ref={toolbarRef}
-      className="absolute z-20 flex justify-center pointer-events-none"
-      style={{
-        top: `${pos.top}px`,
-        left: `${pos.left}px`,
-        width: `${pos.width}px`,
-      }}
+      className={cn(
+        "motion-block-row group flex min-h-8 items-start gap-2 px-8",
+        locked && "opacity-80",
+      )}
+      data-block-id={block.id}
     >
-      <div className="pointer-events-auto">
-        <TableToolbar editor={editor} />
+      <div className="mt-1.5 h-4 w-4 shrink-0 rounded text-[var(--color-text-tertiary)] opacity-0 transition-opacity group-hover:opacity-100">
+        ::
       </div>
+      <div ref={hostRef} className="motion-prosemirror-block min-w-0 flex-1" />
     </div>
   );
 }
 
 export function BlockEditor({ pageId }: BlockEditorProps) {
-  const { blocks, updateBlock, deleteBlock, createBlock, openPage, getBreadcrumbs } = useBlockStore();
-  const workspaceId = blocks.get(pageId)?.workspace_id ?? "";
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pageIdRef = useRef(pageId);
-  pageIdRef.current = pageId;
+  const {
+    blocks,
+    createBlock,
+    getBreadcrumbs,
+    getChildren,
+    loadChildren,
+    openPage,
+    updateBlock,
+  } = useBlockStore();
+  const page = blocks.get(pageId);
+  const workspaceId = page?.workspace_id ?? "";
+  const pageProps = page ? safeParseProps(page.properties) : {};
   const pageHistory = usePageHistory();
-  const [showToc, setShowToc] = useState(false);
-  const [showComments, setShowComments] = useState(false);
-  const [showImport, setShowImport] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const [pageDoc, setPageDoc] = useState<Y.Doc | null>(null);
   const [locked, setLocked] = useState(false);
-  const [isInTable, setIsInTable] = useState(false);
+  const [focusBlockId, setFocusBlockId] = useState<string | null>(null);
 
-  // Track page visits in history + recents
   useEffect(() => {
     pageHistory.push(pageId);
     useRecentsStore.getState().addRecent(pageId);
-  }, [pageId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Remote sync via SignalR when enabled
-  const remoteSyncEnabled = useUIStore((s) => s.remoteSyncEnabled);
-  const remoteSyncUrl = useUIStore((s) => s.remoteSyncUrl);
+  }, [pageHistory, pageId]);
 
   useEffect(() => {
-    if (!remoteSyncEnabled || !workspaceId) return;
-    setWorkspaceId(workspaceId);
-    let cleanup: (() => void) | undefined;
-    connectToRemote(pageId, remoteSyncUrl).then((fn) => {
-      cleanup = fn;
-    }).catch((err) => {
-      console.warn("[Sync] Failed to connect:", err);
+    let cancelled = false;
+    getOrCreateDoc(pageId).then((doc) => {
+      if (!cancelled) setPageDoc(doc);
     });
     return () => {
-      cleanup?.();
-      disconnectFromRemote(pageId);
+      cancelled = true;
+      void persistPageState(pageId);
     };
-  }, [pageId, workspaceId, remoteSyncEnabled, remoteSyncUrl]);
+  }, [pageId]);
 
-  const page = blocks.get(pageId);
-  const pageProps = page ? safeParseProps(page.properties) : {};
+  useEffect(() => {
+    if (!workspaceId) return;
+    void loadChildren(workspaceId, pageId).then(async (children) => {
+      const editableBlocks = children.filter((child) => child.type !== "page");
+      if (editableBlocks.length > 0) return;
+
+      const legacyText = stripHtml(String(pageProps.content ?? EMPTY_PARAGRAPH));
+      const firstBlock = await createBlock({
+        parentId: pageId,
+        type: "paragraph",
+        properties: { text: legacyText },
+        workspaceId,
+      });
+      setFocusBlockId(firstBlock.id);
+    });
+  }, [createBlock, loadChildren, pageId, pageProps.content, workspaceId]);
+
+  const contentBlocks = useMemo(
+    () => getChildren(pageId).filter((block) => block.type !== "page"),
+    [blocks, getChildren, pageId],
+  );
+
+  const breadcrumbs = useMemo(
+    () => getBreadcrumbs(pageId),
+    [blocks, getBreadcrumbs, pageId],
+  );
 
   const wordCount = useMemo(() => {
-    const content = (pageProps.content as string) || "";
-    const text = content.replace(/<[^>]*>/g, " ").trim();
-    if (!text) return 0;
-    return text.split(/\s+/).filter(Boolean).length;
-  }, [pageProps.content]);
+    const text = contentBlocks.map(getBlockText).join(" ").trim();
+    return text ? text.split(/\s+/).filter(Boolean).length : 0;
+  }, [contentBlocks]);
 
-  const readingTime = useMemo(() => {
-    const mins = Math.max(1, Math.ceil(wordCount / 200));
-    return `${mins} min read`;
-  }, [wordCount]);
+  const rowVirtualizer = useVirtualizer({
+    count: contentBlocks.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 44,
+    overscan: 10,
+  });
 
-  const breadcrumbs = useMemo(() => getBreadcrumbs(pageId), [pageId, getBreadcrumbs, blocks]);
+  const persistBlock = useCallback(
+    (block: Block, doc: ProseMirrorNode, text: string) => {
+      const existing = saveTimers.current.get(block.id);
+      if (existing) clearTimeout(existing);
 
-  // Listen for "Sub-page" slash command
+      saveTimers.current.set(
+        block.id,
+        setTimeout(() => {
+          saveTimers.current.delete(block.id);
+          const props = safeParseProps(
+            useBlockStore.getState().blocks.get(block.id)?.properties ?? "{}",
+          );
+          void useBlockStore.getState().updateBlock(block.id, {
+            properties: {
+              ...props,
+              text,
+              pm: doc.toJSON(),
+            },
+          });
+        }, 400),
+      );
+    },
+    [],
+  );
+
   useEffect(() => {
-    const handleCreateSubpage = async () => {
-      if (!workspaceId) return;
-      try {
-        const child = await createBlock({
-          parentId: pageId,
-          type: "page",
-          properties: { text: "Untitled" },
-          workspaceId,
-        });
-        await openPage(workspaceId, child.id);
-      } catch (err) {
-        console.error("Failed to create sub-page:", err);
-      }
+    const timers = saveTimers.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
     };
-    window.addEventListener("motion:create-subpage", handleCreateSubpage);
-    return () => window.removeEventListener("motion:create-subpage", handleCreateSubpage);
-  }, [pageId, workspaceId, createBlock, openPage]);
+  }, []);
+
+  const createParagraph = useCallback(
+    async (afterBlock?: Block) => {
+      if (!workspaceId) return;
+      const position = afterBlock
+        ? afterBlock.position + 1
+        : contentBlocks.length;
+      const block = await createBlock({
+        parentId: pageId,
+        type: "paragraph",
+        properties: { text: "" },
+        position,
+        workspaceId,
+      });
+      setFocusBlockId(block.id);
+    },
+    [contentBlocks.length, createBlock, pageId, workspaceId],
+  );
 
   const handleTitleChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+    (e: ChangeEvent<HTMLInputElement>) => {
       if (!page) return;
-      const current = safeParseProps(page.properties);
       updateBlock(pageId, {
-        properties: { ...current, text: e.target.value },
+        properties: { ...pageProps, text: e.target.value },
       });
     },
-    [page, pageId, updateBlock]
+    [page, pageId, pageProps, updateBlock],
   );
 
   const handleEmojiChange = useCallback(
     (emoji: string | undefined) => {
-      if (!page) return;
-      const current = safeParseProps(page.properties);
       updateBlock(pageId, {
-        properties: { ...current, emoji },
+        properties: { ...pageProps, emoji },
       });
     },
-    [page, pageId, updateBlock]
+    [pageId, pageProps, updateBlock],
   );
 
   const handleCoverChange = useCallback(
     (cover: string | undefined) => {
-      if (!page) return;
-      const current = safeParseProps(page.properties);
       updateBlock(pageId, {
-        properties: { ...current, cover },
+        properties: { ...pageProps, cover },
       });
     },
-    [page, pageId, updateBlock]
+    [pageId, pageProps, updateBlock],
   );
 
-  const extensions = useMemo(() => [
-    StarterKit.configure({
-      heading: { levels: [1, 2, 3] },
-      codeBlock: false, // replaced by CodeBlockLowlight
-      // StarterKit v3 bundles link + underline — disable them so our
-      // standalone imports (with custom config) are used instead.
-      link: false,
-      underline: false,
-    }),
-    Placeholder.configure({
-      placeholder: ({ node }) => {
-        if (node.type.name === "heading") return "Heading";
-        return "Type '/' for commands...";
-      },
-    }),
-    Underline,
-    Link.configure({
-      openOnClick: false,
-      HTMLAttributes: { class: "editor-link" },
-    }),
-    TaskList,
-    TaskItem.configure({ nested: true }),
-    Image.configure({ inline: false, allowBase64: false }),
-    Highlight.configure({ multicolor: true }),
-    Typography,
-    TextStyle,
-    Color,
-    Superscript,
-    Subscript,
-    CodeBlockLowlight.extend({
-      renderHTML({ node, HTMLAttributes }) {
-        return [
-          "pre",
-          mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
-            "data-language": node.attrs.language || "plain",
-          }),
-          [
-            "code",
-            {
-              class: node.attrs.language
-                ? this.options.languageClassPrefix + node.attrs.language
-                : null,
-            },
-            0,
-          ],
-        ];
-      },
-    }).configure({
-      lowlight: createLowlight(common),
-    }),
-    Table.configure({
-      resizable: true,
-      HTMLAttributes: { class: "editor-table" },
-    }),
-    TableRow,
-    TableCell,
-    TableHeader,
-    Callout,
-    Details,
-    DetailsSummary,
-    DetailsContent,
-    BlockHandle,
-    Audio,
-    Columns,
-    Column,
-    WebBookmark,
-    FileBlock,
-    MathBlock,
-    Embed,
-    Comment,
-    Breadcrumb,
-    ButtonBlock,
-    SyncedBlock,
-    EmojiNode,
-    DateBlock,
-    FormBlock,
-    SlashCommands.configure({
-      suggestion: {
-        items: ({ query }: { query: string }) =>
-          filterSlashItems(getSlashCommandItems(), query),
-        render: createSlashMenuRenderer,
-      },
-    }),
-  ], []);
+  if (!page || !pageDoc) return null;
 
-  const editor = useEditor(
-    {
-      extensions,
-      content: (pageProps.content as string) || "<p></p>",
-      editorProps: {
-        attributes: {
-          class: "tiptap-editor",
-          spellcheck: "true",
-        },
-        handleClick: (_view, _pos, event) => {
-          // Open links in system browser on Ctrl/Cmd+Click
-          const target = event.target as HTMLElement;
-          const link = target.closest("a");
-          if (link && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault();
-            const href = link.getAttribute("href");
-            if (href) {
-              openUrl(href).catch((err) =>
-                console.error("Failed to open URL:", err),
-              );
-            }
-            return true;
-          }
-          return false;
-        },
-        handlePaste: (view, event) => {
-          const items = event.clipboardData?.items;
-          if (!items) return false;
-
-          for (const item of Array.from(items)) {
-            if (item.type.startsWith("image/")) {
-              event.preventDefault();
-              const file = item.getAsFile();
-              if (!file) return false;
-
-              if (isS3Configured()) {
-                uploadToS3(file, { prefix: "images" }).then((src) => {
-                  view.dispatch(
-                    view.state.tr.replaceSelectionWith(
-                      view.state.schema.nodes.image.create({ src })
-                    )
-                  );
-                }).catch(() => toast({ message: "Upload failed" }));
-              } else {
-                const reader = new FileReader();
-                reader.onload = (e) => {
-                  const src = e.target?.result as string;
-                  view.dispatch(
-                    view.state.tr.replaceSelectionWith(
-                      view.state.schema.nodes.image.create({ src })
-                    )
-                  );
-                };
-                reader.readAsDataURL(file);
-              }
-              return true;
-            }
-          }
-          return false;
-        },
-        handleDrop: (view, event) => {
-          const files = event.dataTransfer?.files;
-          if (!files || files.length === 0) return false;
-
-          const file = files[0];
-          if (!file.type.startsWith("image/")) return false;
-
-          event.preventDefault();
-          const dropPos = view.posAtCoords({
-            left: event.clientX,
-            top: event.clientY,
-          });
-
-          if (isS3Configured()) {
-            uploadToS3(file, { prefix: "images" }).then((src) => {
-              if (dropPos) {
-                view.dispatch(
-                  view.state.tr.insert(
-                    dropPos.pos,
-                    view.state.schema.nodes.image.create({ src })
-                  )
-                );
-              }
-            }).catch(() => toast({ message: "Upload failed" }));
-          } else {
-            const reader = new FileReader();
-            reader.onload = (e) => {
-              const src = e.target?.result as string;
-              if (dropPos) {
-                view.dispatch(
-                  view.state.tr.insert(
-                    dropPos.pos,
-                    view.state.schema.nodes.image.create({ src })
-                  )
-                );
-              }
-            };
-            reader.readAsDataURL(file);
-          }
-          return true;
-        },
-      },
-      onUpdate: ({ editor }) => {
-        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        const currentPageId = pageIdRef.current;
-        saveTimerRef.current = setTimeout(() => {
-          const html = editor.getHTML();
-          const currentProps = safeParseProps(
-            useBlockStore.getState().blocks.get(currentPageId)?.properties ?? "{}"
-          );
-          useBlockStore
-            .getState()
-            .updateBlock(currentPageId, {
-              properties: { ...currentProps, content: html },
-            })
-            .catch((err: unknown) =>
-              console.error("Failed to save content:", err)
-            );
-        }, SAVE_DEBOUNCE_MS);
-      },
-      onSelectionUpdate: ({ editor }) => {
-        setIsInTable(editor.isActive("table"));
-      },
-    },
-    [] // Editor created once — content swapped on page change
-  );
-
-  // Swap editor content when page changes (without recreating the editor)
-  useEffect(() => {
-    if (!editor || !page) return;
-    const content = (safeParseProps(page.properties).content as string) || "<p></p>";
-    // Flush any pending save for the PREVIOUS page before swapping
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    // setContent with emitUpdate=false to avoid triggering onUpdate
-    editor.commands.setContent(content, { emitUpdate: false });
-  }, [pageId, editor]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    };
-  }, [pageId]);
-
-  // Toggle editor editability based on lock state
-  useEffect(() => {
-    if (editor) editor.setEditable(!locked);
-  }, [locked, editor]);
-
-  if (!page) return null;
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const title = getPageTitle(page);
 
   return (
-    <>
-    <TooltipProvider delayDuration={300}>
-      <div className="flex flex-col h-full overflow-hidden">
-        {/* ── Page Header / Breadcrumb bar ────────────── */}
-        <motion.div
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          className="flex items-center gap-1 px-6 py-2 border-b border-[var(--color-border)]/50
-                     text-xs text-[var(--color-text-muted)] shrink-0"
-        >
-          {/* Back / Forward navigation */}
-          <div className="flex items-center gap-0.5 mr-1">
-            <button
-              onClick={() => {
-                const prev = pageHistory.goBack();
-                if (prev && workspaceId) openPage(workspaceId, prev);
-              }}
-              disabled={!pageHistory.canGoBack()}
-              className="rounded-md p-1 hover:bg-[var(--color-bg-secondary)] disabled:opacity-25
-                         transition-colors cursor-pointer disabled:cursor-default"
-              title="Go back"
-            >
-              <ArrowLeft size={13} />
-            </button>
-            <button
-              onClick={() => {
-                const next = pageHistory.goForward();
-                if (next && workspaceId) openPage(workspaceId, next);
-              }}
-              disabled={!pageHistory.canGoForward()}
-              className="rounded-md p-1 hover:bg-[var(--color-bg-secondary)] disabled:opacity-25
-                         transition-colors cursor-pointer disabled:cursor-default"
-              title="Go forward"
-            >
-              <ArrowRight size={13} />
-            </button>
-          </div>
+    <div className="flex h-full flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center gap-1 border-b border-[var(--color-border)]/50 px-6 py-2 text-xs text-[var(--color-text-muted)]">
+        <div className="mr-1 flex items-center gap-0.5">
+          <button
+            onClick={() => {
+              const prev = pageHistory.goBack();
+              if (prev && workspaceId) void openPage(workspaceId, prev);
+            }}
+            disabled={!pageHistory.canGoBack()}
+            className="rounded-md p-1 transition-colors hover:bg-[var(--color-bg-secondary)] disabled:cursor-default disabled:opacity-25"
+            title="Go back"
+          >
+            <ArrowLeft size={13} />
+          </button>
+          <button
+            onClick={() => {
+              const next = pageHistory.goForward();
+              if (next && workspaceId) void openPage(workspaceId, next);
+            }}
+            disabled={!pageHistory.canGoForward()}
+            className="rounded-md p-1 transition-colors hover:bg-[var(--color-bg-secondary)] disabled:cursor-default disabled:opacity-25"
+            title="Go forward"
+          >
+            <ArrowRight size={13} />
+          </button>
+        </div>
 
-          {breadcrumbs.map((crumb, i) => {
-            const crumbProps = safeParseProps(crumb.properties);
-            const title = (crumbProps.text as string) || "Untitled";
-            const isLast = i === breadcrumbs.length - 1;
+        {breadcrumbs.map((crumb, index) => {
+          const crumbTitle = getPageTitle(crumb);
+          const isLast = index === breadcrumbs.length - 1;
+          return (
+            <span key={crumb.id} className="flex min-w-0 items-center gap-1">
+              {index === 0 && (
+                <FileText size={12} className="shrink-0 text-[var(--color-accent)]" />
+              )}
+              {index > 0 && (
+                <ChevronRight size={10} className="shrink-0 text-[var(--color-text-muted)]/50" />
+              )}
+              {isLast ? (
+                <span className="max-w-[200px] truncate text-[var(--color-text-secondary)]">
+                  {crumbTitle}
+                </span>
+              ) : (
+                <button
+                  onClick={() => void openPage(workspaceId, crumb.id)}
+                  className="max-w-[140px] truncate transition-colors hover:text-[var(--color-text-secondary)]"
+                >
+                  {crumbTitle}
+                </button>
+              )}
+            </span>
+          );
+        })}
+
+        <div className="flex-1" />
+        <span className="tabular-nums">
+          {wordCount} {wordCount === 1 ? "word" : "words"}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setLocked((value) => !value)}
+          className="h-7 px-2 text-xs"
+        >
+          {locked ? "Unlock" : "Lock"}
+        </Button>
+      </div>
+
+      <PageHeader
+        emoji={pageProps.emoji as string | undefined}
+        cover={pageProps.cover as string | undefined}
+        coverYPosition={pageProps.coverYPosition as number | undefined}
+        onEmojiChange={handleEmojiChange}
+        onCoverChange={handleCoverChange}
+        onCoverYPositionChange={(coverYPosition) => {
+          void updateBlock(pageId, {
+            properties: { ...pageProps, coverYPosition },
+          });
+        }}
+      />
+
+      <div
+        className={cn(
+          "mx-auto w-full max-w-[720px] shrink-0 px-8 pb-4",
+          !pageProps.emoji && !pageProps.cover ? "pt-10" : "pt-2",
+        )}
+      >
+        <input
+          type="text"
+          value={title}
+          onChange={handleTitleChange}
+          className="w-full border-none bg-transparent text-[2.2rem] font-bold leading-tight text-[var(--color-text)] outline-none caret-[var(--color-accent)] placeholder:text-[var(--color-text-muted)]"
+          placeholder="Untitled"
+          spellCheck={false}
+        />
+      </div>
+
+      <div ref={scrollRef} className="motion-block-editor flex-1 overflow-y-auto overflow-x-hidden">
+        <div
+          className="relative mx-auto w-full max-w-[720px] pb-24"
+          style={{ height: rowVirtualizer.getTotalSize() + 72 }}
+        >
+          {virtualItems.map((virtualItem) => {
+            const block = contentBlocks[virtualItem.index];
+            if (!block) return null;
             return (
-              <span key={crumb.id} className="flex items-center gap-1 min-w-0">
-                {i === 0 && (
-                  <FileText size={12} className="text-[var(--color-accent)] shrink-0" />
-                )}
-                {i > 0 && (
-                  <ChevronRight size={10} className="text-[var(--color-text-muted)]/50 shrink-0" />
-                )}
-                {isLast ? (
-                  <span className="truncate max-w-[200px] text-[var(--color-text-secondary)]">
-                    {title}
-                  </span>
-                ) : (
-                  <button
-                    onClick={() => openPage(workspaceId, crumb.id)}
-                    className="truncate max-w-[140px] hover:text-[var(--color-text-secondary)]
-                               transition-colors cursor-pointer"
-                  >
-                    {title}
-                  </button>
-                )}
-              </span>
+              <div
+                key={block.id}
+                data-index={virtualItem.index}
+                ref={rowVirtualizer.measureElement}
+                className="absolute left-0 top-0 w-full"
+                style={{ transform: `translateY(${virtualItem.start}px)` }}
+              >
+                <VanillaProseMirrorBlock
+                  block={block}
+                  pageDoc={pageDoc}
+                  autoFocus={focusBlockId === block.id}
+                  locked={locked}
+                  onEnter={() => void createParagraph(block)}
+                  onPersist={persistBlock}
+                />
+              </div>
             );
           })}
 
-          <div className="flex-1" />
-
-          {/* Word count */}
-          <span className="text-[var(--color-text-muted)] tabular-nums">
-            {wordCount} {wordCount === 1 ? "word" : "words"}
-          </span>
-
-          <span className="text-[var(--color-border)]">·</span>
-
-          <span className="text-[var(--color-text-muted)]">
-            {readingTime}
-          </span>
-
-          <span className="text-[var(--color-border)]">·</span>
-
-          {/* Last edited */}
-          {page.updated_at && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="flex items-center gap-1 cursor-default">
-                  <Clock size={11} />
-                  {formatRelativeTime(page.updated_at)}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>
-                Last edited: {new Date(page.updated_at).toLocaleString()}
-              </TooltipContent>
-            </Tooltip>
-          )}
-
-          {/* Lock Toggle */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => setLocked((v) => !v)}
-                className={cn(
-                  "rounded p-1 transition-colors",
-                  locked
-                    ? "bg-yellow-500/20 text-yellow-400"
-                    : "hover:bg-[var(--color-surface)] text-[var(--color-text-muted)]",
-                )}
-              >
-                {locked ? <Lock size={14} /> : <Unlock size={14} />}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{locked ? "Unlock page" : "Lock page (read-only)"}</TooltipContent>
-          </Tooltip>
-
-          {/* TOC Toggle */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => setShowToc((v) => !v)}
-                className={cn(
-                  "rounded p-1 transition-colors",
-                  showToc
-                    ? "bg-[var(--color-accent)]/20 text-[var(--color-accent)]"
-                    : "hover:bg-[var(--color-surface)] text-[var(--color-text-muted)]",
-                )}
-              >
-                <ListTree size={14} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>Table of contents</TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => setShowComments((v) => !v)}
-                className={cn(
-                  "rounded p-1 transition-colors",
-                  showComments
-                    ? "bg-[var(--color-accent)]/20 text-[var(--color-accent)]"
-                    : "hover:bg-[var(--color-surface)] text-[var(--color-text-muted)]",
-                )}
-              >
-                <MessageSquare size={14} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>Comments</TooltipContent>
-          </Tooltip>
-
-          {/* More menu */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button className="rounded p-1 hover:bg-[var(--color-surface)] transition-colors">
-                <MoreHorizontal size={14} />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem
-                onClick={() => {
-                  if (editor) {
-                    navigator.clipboard.writeText(editor.getText());
-                    toast({ message: "Copied as plain text", duration: 2000 });
-                  }
-                }}
-              >
-                Copy as text
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  if (editor) {
-                    navigator.clipboard.writeText(editor.getHTML());
-                    toast({ message: "Copied as HTML", duration: 2000 });
-                  }
-                }}
-              >
-                Copy as HTML
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  if (editor) {
-                    const md = htmlToMarkdown(editor.getHTML());
-                    navigator.clipboard.writeText(md);
-                    toast({ message: "Copied as Markdown", duration: 2000 });
-                  }
-                }}
-              >
-                Copy as Markdown
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  if (editor) {
-                    const title = (pageProps.text as string) || "Untitled";
-                    const md = `# ${title}\n\n` + htmlToMarkdown(editor.getHTML());
-                    const blob = new Blob([md], { type: "text/markdown" });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${title.replace(/[^a-zA-Z0-9 ]/g, "").trim() || "page"}.md`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    toast({ message: "Downloaded as .md file", duration: 2000 });
-                  }
-                }}
-              >
-                Export as Markdown
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  if (!editor) return;
-                  const title = (pageProps.text as string) || "Untitled";
-                  const html = editor.getHTML();
-                  const printWindow = window.open("", "_blank");
-                  if (printWindow) {
-                    printWindow.document.write(`<!DOCTYPE html>
-<html><head><title>${title}</title>
-<style>
-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; line-height: 1.6; }
-h1 { font-size: 2rem; margin-bottom: 0.5em; }
-h2 { font-size: 1.5rem; }
-h3 { font-size: 1.25rem; }
-pre { background: #f5f5f5; padding: 1rem; border-radius: 6px; overflow-x: auto; }
-code { background: #f0f0f0; padding: 2px 4px; border-radius: 3px; font-size: 0.9em; }
-pre code { background: none; padding: 0; }
-blockquote { border-left: 3px solid #ddd; margin-left: 0; padding-left: 1rem; color: #666; }
-table { border-collapse: collapse; width: 100%; }
-th, td { border: 1px solid #ddd; padding: 8px 12px; text-align: left; }
-th { background: #f5f5f5; font-weight: 600; }
-img { max-width: 100%; height: auto; }
-ul[data-type="taskList"] { list-style: none; padding-left: 0; }
-ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5rem; }
-@media print { body { margin: 0; } }
-</style>
-</head><body><h1>${title}</h1>${html}</body></html>`);
-                    printWindow.document.close();
-                    setTimeout(() => printWindow.print(), 250);
-                  }
-                }}
-              >
-                Print / PDF
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setShowImport(true)}>
-                Import content
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
-                onClick={() => {
-                  const title = (pageProps.text as string) || "Untitled";
-                  deleteBlock(pageId);
-                  toast({ message: `"${title}" deleted` });
-                }}
-              >
-                Delete page
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </motion.div>
-
-        {/* ── Page cover + emoji ─────────────────── */}
-        <PageHeader
-          emoji={pageProps.emoji as string | undefined}
-          cover={pageProps.cover as string | undefined}
-          coverYPosition={pageProps.coverYPosition as number | undefined}
-          onEmojiChange={handleEmojiChange}
-          onCoverChange={handleCoverChange}
-          onCoverYPositionChange={(y) => {
-            updateBlock(pageId, {
-              properties: { ...pageProps, coverYPosition: y },
-            });
-          }}
-        />
-
-        {/* ── Page title ────────────────────────── */}
-        <div className={cn(
-          "pb-4 px-8 w-full max-w-[720px] mx-auto shrink-0",
-          !pageProps.emoji && !pageProps.cover ? "pt-10" : "pt-2",
-        )}>
-          <input
-            type="text"
-            value={(pageProps.text as string) ?? "Untitled"}
-            onChange={handleTitleChange}
-            className="w-full text-[2.2rem] font-bold bg-transparent border-none outline-none
-                       text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]
-                       caret-[var(--color-accent)] leading-tight tracking-tight"
-            placeholder="Untitled"
-            spellCheck={false}
-          />
-        </div>
-
-        {/* Floating selection toolbar */}
-        {editor && <FloatingToolbar editor={editor} pageId={pageId} />}
-
-        {/* ── Editor body ───────────────────────── */}
-        <div className="flex flex-1 overflow-hidden">
-          <div className="flex-1 overflow-y-auto overflow-x-hidden relative">
-            <EditorContent editor={editor} />
-            {/* Table toolbar — floats above the active table */}
-            {editor && isInTable && (
-              <FloatingTableToolbar editor={editor} />
-            )}
+          <div
+            className="absolute left-0 w-full px-12 pt-4"
+            style={{ transform: `translateY(${rowVirtualizer.getTotalSize()}px)` }}
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-2 text-[var(--color-text-muted)]"
+              onClick={() => void createParagraph()}
+            >
+              <Plus size={14} />
+              Add block
+            </Button>
           </div>
-
-          {/* ── Table of Contents ──────────────── */}
-          {showToc && editor && (
-            <TableOfContents editor={editor} />
-          )}
-
-          {/* ── Comments Panel ─────────────────── */}
-          <CommentsPanel
-            pageId={pageId}
-            open={showComments}
-            onClose={() => setShowComments(false)}
-          />
         </div>
       </div>
-    </TooltipProvider>
-
-    <ImportDialog
-      open={showImport}
-      onOpenChange={setShowImport}
-      onImport={(html) => {
-        if (!editor) return;
-        editor.chain().focus().insertContent(html).run();
-        toast({ message: "Content imported successfully" });
-      }}
-    />
-    </>
+    </div>
   );
 }
