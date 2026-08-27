@@ -1,6 +1,11 @@
 import { Server } from "@hocuspocus/server";
 import { Database } from "@hocuspocus/extension-database";
+import { existsSync, readFileSync } from "node:fs";
+import type { PoolConfig } from "pg";
 import pg from "pg";
+
+loadEnvFile(new URL("../../.env", import.meta.url));
+loadEnvFile(new URL("../.env", import.meta.url));
 
 const port = Number(process.env.SYNC_PORT ?? process.env.PORT ?? 1234);
 const address = process.env.SYNC_HOST ?? "0.0.0.0";
@@ -11,7 +16,7 @@ if (!connectionString) {
   throw new Error("Set POSTGRES_CONNECTION_STRING or DATABASE_URL for backend-sync.");
 }
 
-const pool = new pg.Pool({ connectionString });
+const pool = new pg.Pool(toPoolConfig(connectionString));
 
 await pool.query(`
   CREATE TABLE IF NOT EXISTS "Documents" (
@@ -72,3 +77,48 @@ process.once("SIGINT", () => {
 process.once("SIGTERM", () => {
   void shutdown().finally(() => process.exit(0));
 });
+
+function loadEnvFile(url: URL): void {
+  if (!existsSync(url)) return;
+
+  const lines = readFileSync(url, "utf8").split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    const separatorIndex = trimmed.indexOf("=");
+    if (separatorIndex <= 0) continue;
+
+    const key = trimmed.slice(0, separatorIndex).trim();
+    const value = trimmed.slice(separatorIndex + 1).trim().replace(/^["']|["']$/g, "");
+    process.env[key] ??= value;
+  }
+}
+
+function toPoolConfig(value: string): PoolConfig {
+  if (value.startsWith("postgres://") || value.startsWith("postgresql://")) {
+    return { connectionString: value };
+  }
+
+  const pairs = value
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const separatorIndex = part.indexOf("=");
+      return [
+        part.slice(0, separatorIndex).trim().toLowerCase(),
+        part.slice(separatorIndex + 1).trim(),
+      ] as const;
+    });
+
+  const config = Object.fromEntries(pairs);
+
+  return {
+    host: config.host,
+    port: config.port ? Number(config.port) : undefined,
+    database: config.database,
+    user: config.username ?? config.user,
+    password: config.password,
+  };
+}
