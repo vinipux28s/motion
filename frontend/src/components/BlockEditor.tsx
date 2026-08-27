@@ -1024,7 +1024,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         const nextNode = stage1Schema.nodes.todo.create({ id, checked }, top.node.content);
         const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
         const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
-        setEditorDoc(view, nextDoc, view.state.selection.from);
+        const yDoc = pageDocRef.current;
+        if (yDoc) {
+          yDoc.transact(() => setEditorDoc(view, nextDoc, view.state.selection.from), "block-attribute");
+        } else {
+          setEditorDoc(view, nextDoc, view.state.selection.from);
+        }
         persistNode(id, nextNode, top.index);
         return false;
       },
