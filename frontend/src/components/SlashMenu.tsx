@@ -245,7 +245,10 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
                       : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]",
                   )}
                   onMouseEnter={() => setSelectedIndex(item.flatIndex)}
-                  onClick={() => selectItem(item.flatIndex)}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    selectItem(item.flatIndex);
+                  }}
                 >
                   <div
                     className={cn(

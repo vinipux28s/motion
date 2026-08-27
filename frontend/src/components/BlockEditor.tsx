@@ -381,12 +381,14 @@ function makeInline(text: string): ProseMirrorNode[] | undefined {
 }
 
 function blockToNode(block: Block, text = getBlockText(block)): ProseMirrorNode {
+  const type = normalizeType(block.type);
   if (text === getBlockText(block)) {
     const stored = storedNode(block);
-    if (stored) return stored.type.create({ ...stored.attrs, id: block.id }, stored.content, stored.marks);
+    if (stored && nodeTypeToBlockType(stored) === type) {
+      return stored.type.create({ ...stored.attrs, id: block.id }, stored.content, stored.marks);
+    }
   }
 
-  const type = normalizeType(block.type);
   const props = safeParseProps(block.properties);
 
   switch (type) {
@@ -898,11 +900,20 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     const top = topBlockAt(view.state.doc, view.state.selection.from);
     if (!top) return;
     const id = top.node.attrs.id as string | null;
-    const block = contentBlocksRef.current.find((item) => item.id === id);
-    if (!id || !block) return;
+    if (!id) return;
 
     const localItem = item as LocalSlashItem;
     const nextText = removeSlashTrigger(top.node.textContent);
+    const block = contentBlocksRef.current.find((item) => item.id === id) ?? {
+      id,
+      parent_id: pageId,
+      type: nodeTypeToBlockType(top.node),
+      properties: JSON.stringify({ text: top.node.textContent, pm: top.node.toJSON() }),
+      position: top.index,
+      workspace_id: workspaceId,
+      created_at: "",
+      updated_at: "",
+    } satisfies Block;
     const nextNode = blockToNode({ ...block, type: localItem.blockType }, nextText);
     const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
     const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
@@ -911,7 +922,15 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(nextTop, nextText.length));
     persistNode(id, nextNode);
-  }, [persistNode, setSlashMenuState]);
+    void updateBlock(id, {
+      type: localItem.blockType,
+      properties: {
+        ...safeParseProps(block.properties),
+        text: nextText,
+        pm: nextNode.toJSON(),
+      },
+    });
+  }, [pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
 
   const handleKeyDown = useCallback((view: EditorView, event: KeyboardEvent): boolean => {
     if (slashStateRef.current) {
