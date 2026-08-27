@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useMemo } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -13,7 +13,7 @@ import { useBlockStore } from './stores/block-store';
 import { useWorkspaceStore } from './stores/workspace-store';
 import { useUIStore } from './stores/ui-store';
 import { useTabStore } from './stores/tab-store';
-import { startSyncLoop, stopSyncLoop } from './lib/sync-engine';
+import { connectWorkspaceTree, startSyncLoop, stopSyncLoop } from './lib/sync-engine';
 import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
 import { useLocalStorage } from './hooks/use-local-storage';
 import {
@@ -34,18 +34,28 @@ const queryClient = new QueryClient({
 function AppLayout() {
   const activePageId = useBlockStore((s) => s.activePageId);
   const blocks = useBlockStore((s) => s.blocks);
-  useWorkspaceStore((s) => s.activeWorkspaceId);
+  const applyWorkspaceTreePages = useBlockStore((s) => s.applyWorkspaceTreePages);
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   useKeyboardShortcuts();
 
   const settingsOpen = useUIStore((s) => s.settingsOpen);
   const closeSettings = useUIStore((s) => s.closeSettings);
   const remoteSyncEnabled = useUIStore((s) => s.remoteSyncEnabled);
+  const remoteSyncUrl = useUIStore((s) => s.remoteSyncUrl);
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
   const sidebarHovered = useUIStore((s) => s.sidebarHovered);
   const setSidebarHovered = useUIStore((s) => s.setSidebarHovered);
 
   const openTab = useTabStore((s) => s.openTab);
   const updateTabMeta = useTabStore((s) => s.updateTabMeta);
+  const workspacePages = useMemo(
+    () => Array.from(blocks.values()).filter((block) => block.workspace_id === activeWorkspaceId && block.type === 'page'),
+    [activeWorkspaceId, blocks],
+  );
+  const workspaceTreeSeedKey = useMemo(
+    () => workspacePages.map((page) => `${page.id}:${page.parent_id ?? ''}:${page.position}`).join('|'),
+    [workspacePages],
+  );
 
   // Auto-open a tab when a page is opened
   useEffect(() => {
@@ -132,6 +142,28 @@ function AppLayout() {
     startSyncLoop();
     return () => stopSyncLoop();
   }, [remoteSyncEnabled]);
+
+  useEffect(() => {
+    if (!remoteSyncEnabled || !activeWorkspaceId) return;
+
+    let cleanup: (() => void) | null = null;
+    let cancelled = false;
+
+    void connectWorkspaceTree(activeWorkspaceId, remoteSyncUrl, workspacePages, (pages) => {
+      applyWorkspaceTreePages(activeWorkspaceId, pages);
+    }).then((disconnect) => {
+      if (cancelled) {
+        disconnect();
+        return;
+      }
+      cleanup = disconnect;
+    });
+
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, [activeWorkspaceId, applyWorkspaceTreePages, remoteSyncEnabled, remoteSyncUrl, workspaceTreeSeedKey]);
 
   return (
     <TooltipProvider delayDuration={300}>

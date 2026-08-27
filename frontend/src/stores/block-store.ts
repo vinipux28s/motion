@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import type { Block, BlockProperties, BlockType } from '../types';
 import * as bridge from '../lib/tauri-bridge';
+import {
+  deleteWorkspaceTreePage,
+  readWorkspaceTreePages,
+  upsertWorkspaceTreePage,
+} from '../lib/sync-engine';
 
 interface BlockState {
   /** Map of block id → Block for O(1) lookups */
@@ -55,6 +60,9 @@ interface BlockState {
   /** Delete a block (soft-delete) */
   deleteBlock: (id: string) => Promise<void>;
 
+  /** Apply remotely synced page tree metadata */
+  applyWorkspaceTreePages: (workspaceId: string, pages: Block[]) => void;
+
   /** Full-text search */
   search: (workspaceId: string, query: string) => Promise<void>;
 
@@ -82,9 +90,11 @@ export const useBlockStore = create<BlockState>((set, get) => ({
     set({ isLoading: true });
     try {
       const pages = await bridge.getBlocks(workspaceId, null);
+      const syncedPages = readWorkspaceTreePages(workspaceId);
+      const visiblePages = syncedPages.length > 0 ? syncedPages.filter((page) => !page.parent_id) : pages;
       const blocks = new Map(get().blocks);
-      pages.forEach((p) => blocks.set(p.id, p));
-      set({ pages, blocks, isLoading: false });
+      [...pages, ...syncedPages].forEach((p) => blocks.set(p.id, p));
+      set({ pages: visiblePages, blocks, isLoading: false });
     } catch (err) {
       console.error('Failed to load pages:', err);
       set({ isLoading: false });
@@ -94,10 +104,11 @@ export const useBlockStore = create<BlockState>((set, get) => ({
   loadChildPages: async (workspaceId: string, parentId: string) => {
     try {
       const children = await bridge.getBlocks(workspaceId, parentId);
+      const syncedChildren = readWorkspaceTreePages(workspaceId).filter((page) => page.parent_id === parentId);
       // Filter only page-type children
-      const subPages = children.filter((c) => c.type === 'page');
+      const subPages = syncedChildren.length > 0 ? syncedChildren : children.filter((c) => c.type === 'page');
       const blocks = new Map(get().blocks);
-      children.forEach((c) => blocks.set(c.id, c));
+      [...children, ...syncedChildren].forEach((c) => blocks.set(c.id, c));
 
       const childPages = new Map(get().childPages);
       childPages.set(parentId, subPages);
@@ -175,6 +186,8 @@ export const useBlockStore = create<BlockState>((set, get) => ({
     blocks.set(block.id, block);
 
     if (params.type === 'page') {
+      upsertWorkspaceTreePage(block);
+
       if (!params.parentId) {
         // Root-level page → add to pages list
         set((state) => ({
@@ -224,6 +237,7 @@ export const useBlockStore = create<BlockState>((set, get) => ({
 
     // Update pages list if it's a root page
     if (existing.type === 'page' && !existing.parent_id) {
+      upsertWorkspaceTreePage(updated);
       set((state) => ({
         pages: state.pages.map((p) => (p.id === id ? updated : p)),
       }));
@@ -231,6 +245,7 @@ export const useBlockStore = create<BlockState>((set, get) => ({
 
     // Update childPages cache if it's a sub-page
     if (existing.type === 'page' && existing.parent_id) {
+      upsertWorkspaceTreePage(updated);
       const childPages = new Map(get().childPages);
       const siblings = childPages.get(existing.parent_id);
       if (siblings) {
@@ -246,6 +261,9 @@ export const useBlockStore = create<BlockState>((set, get) => ({
   deleteBlock: async (id: string) => {
     const block = get().blocks.get(id);
     await bridge.deleteBlock(id);
+    if (block?.type === 'page') {
+      deleteWorkspaceTreePage(block.workspace_id, id);
+    }
 
     const blocks = new Map(get().blocks);
     blocks.delete(id);
@@ -271,6 +289,57 @@ export const useBlockStore = create<BlockState>((set, get) => ({
       // If the deleted page was active, clear selection
       activePageId: state.activePageId === id ? null : state.activePageId,
     }));
+  },
+
+  applyWorkspaceTreePages: (workspaceId, syncedPages) => {
+    set((state) => {
+      const syncedIds = new Set(syncedPages.map((page) => page.id));
+      const blocks = new Map(state.blocks);
+
+      for (const block of blocks.values()) {
+        if (block.workspace_id === workspaceId && block.type === 'page' && !syncedIds.has(block.id)) {
+          blocks.delete(block.id);
+        }
+      }
+
+      syncedPages.forEach((page) => blocks.set(page.id, page));
+
+      const childPages = new Map(state.childPages);
+      for (const [parentId] of childPages) {
+        const parent = blocks.get(parentId);
+        if (parent?.workspace_id === workspaceId) {
+          childPages.delete(parentId);
+        }
+      }
+
+      const rootPages: Block[] = [];
+      const groupedChildren = new Map<string, Block[]>();
+      syncedPages.forEach((page) => {
+        if (!page.parent_id) {
+          rootPages.push(page);
+          return;
+        }
+
+        const existing = groupedChildren.get(page.parent_id) ?? [];
+        existing.push(page);
+        groupedChildren.set(page.parent_id, existing);
+      });
+
+      groupedChildren.forEach((children, parentId) => {
+        childPages.set(parentId, children.sort((a, b) => a.position - b.position));
+      });
+
+      const activePage = state.activePageId ? state.blocks.get(state.activePageId) : null;
+
+      return {
+        blocks,
+        pages: rootPages.sort((a, b) => a.position - b.position),
+        childPages,
+        activePageId: activePage?.workspace_id === workspaceId && activePage.type === 'page' && !syncedIds.has(activePage.id)
+          ? null
+          : state.activePageId,
+      };
+    });
   },
 
   search: async (workspaceId: string, query: string) => {

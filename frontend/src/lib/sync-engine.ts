@@ -10,6 +10,7 @@
  */
 import * as Y from 'yjs';
 import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
+import type { Block } from '@/types';
 import * as bridge from './tauri-bridge';
 
 // ── Types ───────────────────────────────────────────────────────
@@ -24,6 +25,7 @@ type StatusListener = (status: SyncStatus) => void;
 const docs = new Map<string, Y.Doc>();
 const providers = new Map<string, { provider: HocuspocusProvider; refs: number }>();
 const updateHandlers = new Map<string, (update: Uint8Array, origin: unknown) => void>();
+const workspaceDocs = new Map<string, Y.Doc>();
 
 /** Global connectivity status */
 let currentStatus: SyncStatus = 'local';
@@ -130,20 +132,27 @@ export async function connectToRemote(
   syncUrl: string = DEFAULT_SYNC_URL,
 ): Promise<() => void> {
   const doc = await getOrCreateDoc(pageId);
+  return connectDocToRemote(pageId, doc, syncUrl);
+}
 
-  const existing = providers.get(pageId);
+function connectDocToRemote(
+  roomName: string,
+  doc: Y.Doc,
+  syncUrl: string = DEFAULT_SYNC_URL,
+): () => void {
+  const existing = providers.get(roomName);
   if (existing) {
     existing.refs += 1;
-    return () => disconnectFromRemote(pageId);
+    return () => disconnectFromRemote(roomName);
   }
 
   remoteEnabled = true;
   setStatus('connecting');
-  console.log(`[Sync] Connecting Hocuspocus room "${pageId}" at ${syncUrl}`);
+  console.log(`[Sync] Connecting Hocuspocus room "${roomName}" at ${syncUrl}`);
 
   const provider = new HocuspocusProvider({
     url: syncUrl,
-    name: pageId,
+    name: roomName,
     document: doc,
     token: currentWorkspaceId,
     onStatus: ({ status }) => {
@@ -160,17 +169,17 @@ export async function connectToRemote(
       }
     },
     onAuthenticationFailed: ({ reason }) => {
-      console.error(`[Sync] Hocuspocus authentication failed for ${pageId}:`, reason);
+      console.error(`[Sync] Hocuspocus authentication failed for ${roomName}:`, reason);
       setStatus('error');
     },
     onClose: ({ event }) => {
-      console.warn(`[Sync] Hocuspocus room "${pageId}" closed: ${event.code} ${event.reason}`);
+      console.warn(`[Sync] Hocuspocus room "${roomName}" closed: ${event.code} ${event.reason}`);
     },
   });
 
-  providers.set(pageId, { provider, refs: 1 });
+  providers.set(roomName, { provider, refs: 1 });
 
-  return () => disconnectFromRemote(pageId);
+  return () => disconnectFromRemote(roomName);
 }
 
 /** Disconnect and destroy the provider for a page */
@@ -188,6 +197,119 @@ export function disconnectFromRemote(pageId: string): void {
   if (providers.size === 0) {
     setStatus(remoteEnabled ? 'offline' : 'local');
   }
+}
+
+// ── Workspace Tree Sync ────────────────────────────────────────
+
+const WORKSPACE_TREE_MAP = 'workspace-tree';
+
+type WorkspaceTreeListener = (pages: Block[]) => void;
+
+export async function connectWorkspaceTree(
+  workspaceId: string,
+  syncUrl: string,
+  seedPages: Block[],
+  onChange: WorkspaceTreeListener,
+): Promise<() => void> {
+  const roomName = workspaceTreeRoomName(workspaceId);
+  let doc = workspaceDocs.get(workspaceId);
+  if (!doc) {
+    doc = new Y.Doc();
+    workspaceDocs.set(workspaceId, doc);
+  }
+
+  const tree = getWorkspaceTreeMap(doc);
+  if (tree.size === 0 && seedPages.length > 0) {
+    doc.transact(() => {
+      seedPages.forEach((page) => upsertWorkspaceTreePage(page));
+    }, 'workspace-tree-seed');
+  }
+
+  const observeTree = (_events: Y.YEvent<Y.AbstractType<unknown>>[], transaction: Y.Transaction) => {
+    if (transaction.local) return;
+    onChange(readWorkspaceTreePages(workspaceId));
+  };
+
+  tree.observeDeep(observeTree);
+  const disconnect = connectDocToRemote(roomName, doc, syncUrl);
+
+  return () => {
+    tree.unobserveDeep(observeTree);
+    disconnect();
+  };
+}
+
+export function upsertWorkspaceTreePage(page: Block): void {
+  if (page.type !== 'page') return;
+
+  const doc = workspaceDocs.get(page.workspace_id);
+  if (!doc) return;
+
+  const tree = getWorkspaceTreeMap(doc);
+  doc.transact(() => {
+    const existing = tree.get(page.id);
+    const yPage = existing && typeof existing === 'object' && 'set' in existing
+      ? existing as Y.Map<unknown>
+      : new Y.Map<unknown>();
+
+    yPage.set('id', page.id);
+    yPage.set('parent_id', page.parent_id);
+    yPage.set('type', page.type);
+    yPage.set('properties', page.properties);
+    yPage.set('position', page.position);
+    yPage.set('workspace_id', page.workspace_id);
+    yPage.set('created_at', page.created_at);
+    yPage.set('updated_at', page.updated_at);
+
+    if (!existing) tree.set(page.id, yPage);
+  }, 'workspace-tree-upsert');
+}
+
+export function deleteWorkspaceTreePage(workspaceId: string, pageId: string): void {
+  const doc = workspaceDocs.get(workspaceId);
+  if (!doc) return;
+
+  doc.transact(() => {
+    getWorkspaceTreeMap(doc).delete(pageId);
+  }, 'workspace-tree-delete');
+}
+
+export function readWorkspaceTreePages(workspaceId: string): Block[] {
+  const doc = workspaceDocs.get(workspaceId);
+  if (!doc) return [];
+
+  return Array.from(getWorkspaceTreeMap(doc).values())
+    .map(yMapValueToBlock)
+    .filter((page): page is Block => Boolean(page))
+    .sort((a, b) => a.position - b.position);
+}
+
+function workspaceTreeRoomName(workspaceId: string): string {
+  return `workspace:${workspaceId}:tree`;
+}
+
+function getWorkspaceTreeMap(doc: Y.Doc): Y.Map<Y.Map<unknown>> {
+  return doc.getMap(WORKSPACE_TREE_MAP);
+}
+
+function yMapValueToBlock(value: unknown): Block | null {
+  if (!value || typeof value !== 'object' || !('get' in value)) return null;
+
+  const yPage = value as Y.Map<unknown>;
+  const id = yPage.get('id');
+  const workspaceId = yPage.get('workspace_id');
+  if (typeof id !== 'string' || typeof workspaceId !== 'string') return null;
+
+  return {
+    id,
+    parent_id: typeof yPage.get('parent_id') === 'string' ? yPage.get('parent_id') as string : null,
+    type: 'page',
+    properties: typeof yPage.get('properties') === 'string' ? yPage.get('properties') as string : '{}',
+    position: typeof yPage.get('position') === 'number' ? yPage.get('position') as number : 0,
+    workspace_id: workspaceId,
+    created_at: typeof yPage.get('created_at') === 'string' ? yPage.get('created_at') as string : '',
+    updated_at: typeof yPage.get('updated_at') === 'string' ? yPage.get('updated_at') as string : '',
+  };
 }
 
 // ── Local Sync (SQLite ↔ Yjs) ───────────────────────────────────
