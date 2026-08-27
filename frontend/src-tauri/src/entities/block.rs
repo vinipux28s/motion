@@ -1,5 +1,6 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "blocks")]
@@ -9,7 +10,7 @@ pub struct Model {
     pub parent_id: Option<String>,
     #[sea_orm(column_name = "type")]
     pub block_type: String,
-    pub properties: String,
+    pub properties: Value,
     pub position: i32,
     pub workspace_id: String,
     pub yjs_state: Option<Vec<u8>>,

@@ -1,87 +1,322 @@
-import { useEffect, useRef, useMemo, useCallback, useState } from "react";
-import { useEditor, EditorContent } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import Placeholder from "@tiptap/extension-placeholder";
-import TaskList from "@tiptap/extension-task-list";
-import TaskItem from "@tiptap/extension-task-item";
-import Image from "@tiptap/extension-image";
-import Highlight from "@tiptap/extension-highlight";
-import Typography from "@tiptap/extension-typography";
-import Underline from "@tiptap/extension-underline";
-import Link from "@tiptap/extension-link";
-import { TextStyle } from "@tiptap/extension-text-style";
-import Color from "@tiptap/extension-color";
-import Superscript from "@tiptap/extension-superscript";
-import Subscript from "@tiptap/extension-subscript";
-import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
-import { mergeAttributes } from "@tiptap/core";
-import { Table } from "@tiptap/extension-table";
-import TableRow from "@tiptap/extension-table-row";
-import TableCell from "@tiptap/extension-table-cell";
-import TableHeader from "@tiptap/extension-table-header";
-import { common, createLowlight } from "lowlight";
-import { Callout } from "@/extensions/callout";
-import { Details, DetailsSummary, DetailsContent } from "@/extensions/details.tsx";
-import { BlockHandle } from "@/extensions/block-handle";
-import { Audio } from "@/extensions/audio";
-import { Columns, Column } from "@/extensions/columns";
-import { WebBookmark } from "@/extensions/web-bookmark";
-import { FileBlock } from "@/extensions/file-block";
-import { MathBlock } from "@/extensions/math-block";
-import { Embed } from "@/extensions/embed";
-import { Comment } from "@/extensions/comment";
-import { Breadcrumb } from "@/extensions/breadcrumb";
-import { ButtonBlock } from "@/extensions/button-block";
-import { SyncedBlock } from "@/extensions/synced-block";
-import { EmojiNode } from "@/extensions/emoji-node";
-import { DateBlock } from "@/extensions/date-block";
-import { FormBlock } from "@/extensions/form-block";
-import { motion } from "framer-motion";
-import { FileText, Clock, MoreHorizontal, ChevronRight, ArrowLeft, ArrowRight, ListTree, Lock, Unlock, MessageSquare } from "lucide-react";
-import {
-  SlashCommands,
-  getSlashCommandItems,
-  filterSlashItems,
-} from "@/extensions/slash-commands";
-import { createSlashMenuRenderer } from "@/extensions/slash-menu-renderer";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { createPortal } from "react-dom";
+import { EditorState, Selection } from "@tiptap/pm/state";
+import { EditorView } from "@tiptap/pm/view";
+import { Schema, type MarkType, type Node as ProseMirrorNode, type NodeSpec } from "@tiptap/pm/model";
+import { baseKeymap, toggleMark } from "@tiptap/pm/commands";
+import { history, redo, undo } from "@tiptap/pm/history";
+import { keymap } from "@tiptap/pm/keymap";
+import { schema as basicSchema } from "@tiptap/pm/schema-basic";
+import * as Y from "yjs";
+import { ArrowLeft, ArrowRight, ChevronRight, FileText } from "lucide-react";
 
+import { SlashMenu, type SlashMenuRef } from "./SlashMenu";
+import { PageHeader } from "./PageHeader";
+import { Button } from "@/components/ui/button";
 import { useBlockStore } from "@/stores/block-store";
 import { usePageHistory } from "@/stores/page-history";
 import { useRecentsStore } from "@/stores/recents-store";
 import { cn } from "@/lib/utils";
-import type { BlockProperties } from "@/types";
-import { FloatingToolbar } from "./FloatingToolbar";
-import { TableToolbar } from "./TableToolbar";
-import { CommentsPanel } from "./CommentsPanel";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { PageHeader } from "./PageHeader";
-import { ImportDialog } from "./ImportDialog";
-import { toast } from "@/components/ui/toaster";
-import { htmlToMarkdown } from "@/lib/markdown-export";
-import { uploadToS3, isS3Configured } from "@/lib/s3-upload";
-import { connectToRemote, disconnectFromRemote, setWorkspaceId } from "@/lib/sync-engine";
-import { useUIStore } from "@/stores/ui-store";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  TooltipProvider,
-} from "@/components/ui/tooltip";
+import { getBlocksMap, getOrCreateDoc, persistPageState } from "@/lib/sync-engine";
+import { filterSlashItems, type SlashCommandItem } from "@/extensions/slash-commands";
+import type { Block, BlockProperties, BlockType } from "@/types";
 
 import "@/styles/editor.css";
-
-const SAVE_DEBOUNCE_MS = 500;
 
 interface BlockEditorProps {
   pageId: string;
 }
+
+type Stage1BlockType =
+  | "paragraph"
+  | "heading_1"
+  | "heading_2"
+  | "heading_3"
+  | "bulleted_list"
+  | "numbered_list"
+  | "todo"
+  | "quote"
+  | "code"
+  | "divider";
+
+type LocalSlashItem = SlashCommandItem & { blockType: Stage1BlockType };
+
+interface SlashState {
+  query: string;
+  clientRect: DOMRect;
+}
+
+interface BubbleState {
+  visible: boolean;
+  top: number;
+  left: number;
+  active: Record<InlineMark, boolean>;
+  textColor: string | null;
+  highlightColor: string | null;
+}
+
+interface TopBlock {
+  node: ProseMirrorNode;
+  pos: number;
+  index: number;
+}
+
+type InlineMark = "strong" | "em" | "underline" | "strike" | "code";
+
+const EMPTY_PARAGRAPH = "<p></p>";
+const EMPTY_BUBBLE_STATE: BubbleState = {
+  visible: false,
+  top: 0,
+  left: 0,
+  active: {
+    strong: false,
+    em: false,
+    underline: false,
+    strike: false,
+    code: false,
+  },
+  textColor: null,
+  highlightColor: null,
+};
+
+const COLOR_PALETTE = [
+  { name: "Default", value: null, text: "inherit", bg: "transparent" },
+  { name: "Gray", value: "#78716c", text: "#78716c", bg: "rgba(120,113,108,0.18)" },
+  { name: "Brown", value: "#92400e", text: "#92400e", bg: "rgba(146,64,14,0.18)" },
+  { name: "Orange", value: "#c2410c", text: "#c2410c", bg: "rgba(194,65,12,0.18)" },
+  { name: "Yellow", value: "#a16207", text: "#a16207", bg: "rgba(161,98,7,0.2)" },
+  { name: "Green", value: "#15803d", text: "#15803d", bg: "rgba(21,128,61,0.18)" },
+  { name: "Blue", value: "#2563eb", text: "#2563eb", bg: "rgba(37,99,235,0.18)" },
+  { name: "Purple", value: "#7c3aed", text: "#7c3aed", bg: "rgba(124,58,237,0.18)" },
+  { name: "Pink", value: "#db2777", text: "#db2777", bg: "rgba(219,39,119,0.18)" },
+  { name: "Red", value: "#dc2626", text: "#dc2626", bg: "rgba(220,38,38,0.18)" },
+] as const;
+
+const STAGE_1_TYPES = new Set<BlockType>([
+  "paragraph",
+  "heading_1",
+  "heading_2",
+  "heading_3",
+  "bulleted_list",
+  "numbered_list",
+  "todo",
+  "quote",
+  "code",
+  "divider",
+]);
+
+const LOCAL_SLASH_ITEMS: LocalSlashItem[] = [
+  {
+    title: "Text",
+    description: "Plain text paragraph",
+    icon: "type",
+    group: "Basic",
+    preview: `<p style="color:var(--color-text-secondary)">Start writing with plain text...</p>`,
+    blockType: "paragraph",
+    command: () => undefined,
+  },
+  {
+    title: "Heading 1",
+    description: "Large section heading",
+    icon: "heading1",
+    group: "Basic",
+    preview: `<h1 style="font-size:1.875rem;font-weight:700;margin:0">Heading 1</h1>`,
+    blockType: "heading_1",
+    command: () => undefined,
+  },
+  {
+    title: "Heading 2",
+    description: "Medium section heading",
+    icon: "heading2",
+    group: "Basic",
+    preview: `<h2 style="font-size:1.5rem;font-weight:600;margin:0">Heading 2</h2>`,
+    blockType: "heading_2",
+    command: () => undefined,
+  },
+  {
+    title: "Heading 3",
+    description: "Small section heading",
+    icon: "heading3",
+    group: "Basic",
+    preview: `<h3 style="font-size:1.125rem;font-weight:600;margin:0">Heading 3</h3>`,
+    blockType: "heading_3",
+    command: () => undefined,
+  },
+  {
+    title: "Bulleted List",
+    description: "Simple bullet list item",
+    icon: "list",
+    group: "Lists",
+    preview: `<ul style="margin:0;padding-left:1.25rem"><li>List item</li></ul>`,
+    blockType: "bulleted_list",
+    command: () => undefined,
+  },
+  {
+    title: "Numbered List",
+    description: "Simple numbered list item",
+    icon: "listOrdered",
+    group: "Lists",
+    preview: `<ol style="margin:0;padding-left:1.25rem"><li>List item</li></ol>`,
+    blockType: "numbered_list",
+    command: () => undefined,
+  },
+  {
+    title: "To-do",
+    description: "Checkbox task",
+    icon: "checkSquare",
+    group: "Lists",
+    preview: `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" checked disabled />Done task</label>`,
+    blockType: "todo",
+    command: () => undefined,
+  },
+  {
+    title: "Quote",
+    description: "Blockquote for emphasis",
+    icon: "quote",
+    group: "Blocks",
+    preview: `<blockquote style="border-left:3px solid var(--color-accent);padding-left:12px;margin:0">Quoted text</blockquote>`,
+    blockType: "quote",
+    command: () => undefined,
+  },
+  {
+    title: "Code",
+    description: "Code block",
+    icon: "codeXml",
+    group: "Blocks",
+    preview: `<pre style="margin:0;padding:10px;border-radius:6px;background:var(--color-bg-secondary)">const value = "Motion";</pre>`,
+    blockType: "code",
+    command: () => undefined,
+  },
+  {
+    title: "Divider",
+    description: "Horizontal rule",
+    icon: "minus",
+    group: "Blocks",
+    preview: `<hr style="border:none;border-top:1px solid var(--color-border)" />`,
+    blockType: "divider",
+    command: () => undefined,
+  },
+];
+
+const blockAttrs = {
+  id: { default: null },
+};
+
+const inlineBlockAttrs = {
+  ...blockAttrs,
+  blockType: { default: "paragraph" },
+};
+
+const nodes: Record<string, NodeSpec> = {
+  doc: { content: "block+" },
+  text: { group: "inline" },
+  hard_break: {
+    inline: true,
+    group: "inline",
+    selectable: false,
+    parseDOM: [{ tag: "br" }],
+    toDOM: () => ["br"],
+  },
+  paragraph: {
+    attrs: inlineBlockAttrs,
+    content: "inline*",
+    group: "block",
+    parseDOM: [{ tag: "p" }],
+    toDOM: (node) => ["p", { "data-block-id": node.attrs.id }, 0],
+  },
+  heading: {
+    attrs: { ...blockAttrs, level: { default: 1 } },
+    content: "inline*",
+    group: "block",
+    defining: true,
+    parseDOM: [1, 2, 3].map((level) => ({
+      tag: `h${level}`,
+      attrs: { level },
+    })),
+    toDOM: (node) => [`h${node.attrs.level}`, { "data-block-id": node.attrs.id }, 0],
+  },
+  blockquote: {
+    attrs: blockAttrs,
+    content: "inline*",
+    group: "block",
+    defining: true,
+    parseDOM: [{ tag: "blockquote" }],
+    toDOM: (node) => ["blockquote", { "data-block-id": node.attrs.id }, 0],
+  },
+  code_block: {
+    attrs: blockAttrs,
+    content: "text*",
+    marks: "",
+    group: "block",
+    code: true,
+    defining: true,
+    parseDOM: [{ tag: "pre", preserveWhitespace: "full" }],
+    toDOM: (node) => ["pre", { "data-block-id": node.attrs.id }, ["code", 0]],
+  },
+  horizontal_rule: {
+    attrs: blockAttrs,
+    group: "block",
+    parseDOM: [{ tag: "hr" }],
+    toDOM: (node) => ["hr", { "data-block-id": node.attrs.id }],
+  },
+  bullet_list: {
+    attrs: blockAttrs,
+    content: "list_item+",
+    group: "block",
+    parseDOM: [{ tag: "ul" }],
+    toDOM: (node) => ["ul", { "data-block-id": node.attrs.id }, 0],
+  },
+  ordered_list: {
+    attrs: { ...blockAttrs, order: { default: 1 } },
+    content: "list_item+",
+    group: "block",
+    parseDOM: [{ tag: "ol" }],
+    toDOM: (node) => ["ol", { "data-block-id": node.attrs.id, start: node.attrs.order }, 0],
+  },
+  list_item: {
+    content: "paragraph block*",
+    defining: true,
+    parseDOM: [{ tag: "li" }],
+    toDOM: () => ["li", 0],
+  },
+  todo: {
+    attrs: { ...blockAttrs, checked: { default: false } },
+    content: "inline*",
+    group: "block",
+    parseDOM: [{ tag: "label[data-type='todo']" }],
+    toDOM: (node) => [
+      "label",
+      { "data-type": "todo", "data-block-id": node.attrs.id },
+      ["input", { type: "checkbox", checked: node.attrs.checked ? "checked" : null, contenteditable: "false" }],
+      ["span", 0],
+    ],
+  },
+};
+
+const stage1Schema = new Schema({
+  nodes,
+  marks: basicSchema.spec.marks
+    .append({
+      underline: {
+        parseDOM: [{ tag: "u" }, { style: "text-decoration", getAttrs: (value) => String(value).includes("underline") && null }],
+        toDOM: () => ["u", 0],
+      },
+      strike: {
+        parseDOM: [{ tag: "s" }, { tag: "del" }, { style: "text-decoration", getAttrs: (value) => String(value).includes("line-through") && null }],
+        toDOM: () => ["s", 0],
+      },
+      text_color: {
+        attrs: { color: {} },
+        parseDOM: [{ style: "color", getAttrs: (color) => ({ color }) }],
+        toDOM: (mark) => ["span", { style: `color: ${mark.attrs.color}` }, 0],
+      },
+      highlight: {
+        attrs: { color: {} },
+        parseDOM: [{ style: "background-color", getAttrs: (color) => ({ color }) }],
+        toDOM: (mark) => ["span", { style: `background-color: ${mark.attrs.color}` }, 0],
+      },
+    }),
+});
 
 function safeParseProps(json: string): BlockProperties {
   try {
@@ -91,861 +326,912 @@ function safeParseProps(json: string): BlockProperties {
   }
 }
 
-function formatRelativeTime(dateString?: string): string {
-  if (!dateString) return "";
-  const date = new Date(dateString);
-  const now = new Date();
-  const diff = now.getTime() - date.getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return date.toLocaleDateString();
+function stripHtml(html: string): string {
+  const div = document.createElement("div");
+  div.innerHTML = html;
+  return div.textContent?.trim() ?? "";
 }
 
-// ── Table of Contents ─────────────────────────────────────────
-
-interface TocHeading {
-  id: string;
-  text: string;
-  level: number;
+function getBlockText(block: Block): string {
+  return String(safeParseProps(block.properties).text ?? "");
 }
 
-function TableOfContents({ editor }: { editor: ReturnType<typeof useEditor> }) {
-  const [headings, setHeadings] = useState<TocHeading[]>([]);
+function getPageTitle(page: Block | undefined): string {
+  if (!page) return "Untitled";
+  return String(safeParseProps(page.properties).text ?? "Untitled");
+}
 
-  useEffect(() => {
-    if (!editor) return;
+function normalizeType(type: BlockType): Stage1BlockType {
+  return STAGE_1_TYPES.has(type) ? (type as Stage1BlockType) : "paragraph";
+}
 
-    const extractHeadings = () => {
-      const items: TocHeading[] = [];
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name === "heading") {
-          const id = `heading-${pos}`;
-          items.push({
-            id,
-            text: node.textContent || "Untitled",
-            level: node.attrs.level as number,
-          });
-        }
-      });
-      setHeadings(items);
-    };
+function headingLevel(type: Stage1BlockType): number {
+  if (type === "heading_1") return 1;
+  if (type === "heading_2") return 2;
+  if (type === "heading_3") return 3;
+  return 1;
+}
 
-    extractHeadings();
-    editor.on("update", extractHeadings);
-    return () => { editor.off("update", extractHeadings); };
-  }, [editor]);
+function nodeTypeToBlockType(node: ProseMirrorNode): Stage1BlockType {
+  if (node.type.name === "heading") {
+    return `heading_${node.attrs.level || 1}` as Stage1BlockType;
+  }
+  if (node.type.name === "bullet_list") return "bulleted_list";
+  if (node.type.name === "ordered_list") return "numbered_list";
+  if (node.type.name === "blockquote") return "quote";
+  if (node.type.name === "code_block") return "code";
+  if (node.type.name === "horizontal_rule") return "divider";
+  if (node.type.name === "todo") return "todo";
+  return "paragraph";
+}
 
-  if (headings.length === 0) {
-    return (
-      <div className="w-56 shrink-0 border-l border-[var(--color-border)]/50 p-4">
-        <p className="text-xs text-[var(--color-text-muted)]">
-          Add headings to see a table of contents.
-        </p>
-      </div>
-    );
+function storedNode(block: Block): ProseMirrorNode | null {
+  const props = safeParseProps(block.properties);
+  if (!props.pm || typeof props.pm !== "object") return null;
+  try {
+    const parsed = stage1Schema.nodeFromJSON(props.pm);
+    return parsed.type.name === "doc" ? parsed.firstChild : parsed;
+  } catch {
+    return null;
+  }
+}
+
+function makeInline(text: string): ProseMirrorNode[] | undefined {
+  return text ? [stage1Schema.text(text)] : undefined;
+}
+
+function blockToNode(block: Block, text = getBlockText(block)): ProseMirrorNode {
+  const type = normalizeType(block.type);
+  if (text === getBlockText(block)) {
+    const stored = storedNode(block);
+    if (stored && nodeTypeToBlockType(stored) === type) {
+      return stored.type.create({ ...stored.attrs, id: block.id }, stored.content, stored.marks);
+    }
   }
 
-  return (
-    <nav className="w-56 shrink-0 border-l border-[var(--color-border)]/50 overflow-y-auto py-4 px-3">
-      <h4 className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)] mb-3">
-        On this page
-      </h4>
-      <ul className="space-y-0.5">
-        {headings.map((h) => (
-          <li key={h.id}>
-            <button
-              onClick={() => {
-                if (!editor) return;
-                // Find the heading node at position and scroll to it
-                const pos = parseInt(h.id.replace("heading-", ""), 10);
-                editor.chain().focus().setTextSelection(pos + 1).run();
-                // Scroll the heading into view
-                const { view } = editor;
-                const dom = view.domAtPos(pos + 1);
-                if (dom.node) {
-                  const el = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement;
-                  el?.scrollIntoView({ behavior: "smooth", block: "center" });
-                }
-              }}
-              className={cn(
-                "w-full text-left text-xs py-1 rounded px-2 truncate",
-                "text-[var(--color-text-muted)] hover:text-[var(--color-text)]",
-                "hover:bg-[var(--color-sidebar-hover)] transition-colors cursor-pointer",
-              )}
-              style={{ paddingLeft: `${(h.level - 1) * 12 + 8}px` }}
-              title={h.text}
-            >
-              {h.text}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
+  const props = safeParseProps(block.properties);
+
+  switch (type) {
+    case "heading_1":
+    case "heading_2":
+    case "heading_3":
+      return stage1Schema.nodes.heading.create({ id: block.id, level: headingLevel(type) }, makeInline(text));
+    case "bulleted_list":
+      return stage1Schema.nodes.bullet_list.create(
+        { id: block.id },
+        stage1Schema.nodes.list_item.create(null, stage1Schema.nodes.paragraph.create(null, makeInline(text))),
+      );
+    case "numbered_list":
+      return stage1Schema.nodes.ordered_list.create(
+        { id: block.id, order: 1 },
+        stage1Schema.nodes.list_item.create(null, stage1Schema.nodes.paragraph.create(null, makeInline(text))),
+      );
+    case "todo":
+      return stage1Schema.nodes.todo.create({ id: block.id, checked: Boolean(props.checked) }, makeInline(text));
+    case "quote":
+      return stage1Schema.nodes.blockquote.create({ id: block.id }, makeInline(text));
+    case "code":
+      return stage1Schema.nodes.code_block.create({ id: block.id }, makeInline(text));
+    case "divider":
+      return stage1Schema.nodes.horizontal_rule.create({ id: block.id });
+    default:
+      return stage1Schema.nodes.paragraph.create({ id: block.id, blockType: "paragraph" }, makeInline(text));
+  }
 }
 
-// ── Floating Table Toolbar ───────────────────────────────────
+function makeNode(id: string, type: Stage1BlockType, text = "", checked = false): ProseMirrorNode {
+  return blockToNode({
+    id,
+    parent_id: null,
+    type,
+    properties: JSON.stringify({ text, checked }),
+    position: 0,
+    workspace_id: "",
+    created_at: "",
+    updated_at: "",
+  });
+}
 
-function FloatingTableToolbar({ editor }: { editor: ReturnType<typeof useEditor> }) {
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
+function pageDocFromBlocks(blocks: Block[]): ProseMirrorNode {
+  const nodes = blocks.length > 0
+    ? blocks.map((block) => blockToNode(block))
+    : [stage1Schema.nodes.paragraph.create({ id: "empty", blockType: "paragraph" })];
+  return stage1Schema.nodes.doc.create(null, nodes);
+}
+
+function topBlocks(doc: ProseMirrorNode): TopBlock[] {
+  const blocks: TopBlock[] = [];
+  let pos = 0;
+  doc.forEach((node, _offset, index) => {
+    blocks.push({ node, pos, index });
+    pos += node.nodeSize;
+  });
+  return blocks;
+}
+
+function topBlockAt(doc: ProseMirrorNode, position: number): TopBlock | null {
+  const blocks = topBlocks(doc);
+  return blocks.find((block, index) => {
+    const end = block.pos + block.node.nodeSize;
+    return position >= block.pos && (position < end || index === blocks.length - 1);
+  }) ?? null;
+}
+
+function textStartOffset(node: ProseMirrorNode): number {
+  if (node.type.name === "bullet_list" || node.type.name === "ordered_list") return 3;
+  return 1;
+}
+
+function textPos(top: TopBlock, offset: number): number {
+  return top.pos + textStartOffset(top.node) + offset;
+}
+
+function textOffset(view: EditorView, top: TopBlock): number {
+  return Math.max(0, view.state.selection.from - top.pos - textStartOffset(top.node));
+}
+
+function setEditorDoc(view: EditorView, doc: ProseMirrorNode, position?: number): void {
+  const state = EditorState.create({
+    doc,
+    plugins: view.state.plugins,
+    selection: position === undefined ? Selection.near(doc.resolve(1)) : Selection.near(doc.resolve(position)),
+  });
+  view.updateState(state);
+  requestAnimationFrame(() => view.focus());
+}
+
+function slashQuery(text: string): string | null {
+  const match = text.match(/(?:^| )\/([^\s]*)$/);
+  return match ? match[1] : null;
+}
+
+function removeSlashTrigger(text: string): string {
+  return text.replace(/(^| )\/[^\s]*$/, "$1");
+}
+
+function markActive(view: EditorView, markName: InlineMark): boolean {
+  const mark = stage1Schema.marks[markName];
+  const { from, to, empty } = view.state.selection;
+  if (!mark) return false;
+  if (empty) return Boolean(mark.isInSet(view.state.storedMarks ?? view.state.selection.$from.marks()));
+  return view.state.doc.rangeHasMark(from, to, mark);
+}
+
+function markColor(view: EditorView, markName: "text_color" | "highlight"): string | null {
+  const markType = stage1Schema.marks[markName];
+  const { from, to, empty } = view.state.selection;
+  if (!markType) return null;
+  if (empty) {
+    return markType.isInSet(view.state.storedMarks ?? view.state.selection.$from.marks())?.attrs.color ?? null;
+  }
+
+  let color: string | null = null;
+  view.state.doc.nodesBetween(from, to, (node) => {
+    if (!node.isText) return;
+    const mark = markType.isInSet(node.marks);
+    if (mark && color === null) color = mark.attrs.color;
+  });
+  return color;
+}
+
+function selectionRect(): DOMRect | null {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  return rect.width > 0 || rect.height > 0 ? rect : null;
+}
+
+function bubbleState(view: EditorView): BubbleState {
+  const { from, to, empty } = view.state.selection;
+  const rect = empty || from === to ? null : selectionRect();
+  if (!rect || String(view.state.doc.textBetween(from, to)).length === 0) {
+    return EMPTY_BUBBLE_STATE;
+  }
+
+  const width = 390;
+  return {
+    visible: true,
+    top: Math.max(8, rect.top - 48),
+    left: Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + rect.width / 2 - width / 2)),
+    active: {
+      strong: markActive(view, "strong"),
+      em: markActive(view, "em"),
+      underline: markActive(view, "underline"),
+      strike: markActive(view, "strike"),
+      code: markActive(view, "code"),
+    },
+    textColor: markColor(view, "text_color"),
+    highlightColor: markColor(view, "highlight"),
+  };
+}
+
+function toggleInlineMark(view: EditorView, markType: MarkType, attrs?: Record<string, unknown>): void {
+  toggleMark(markType, attrs)(view.state, view.dispatch, view);
+  view.focus();
+}
+
+function setColorMark(view: EditorView, markName: "text_color" | "highlight", color: string | null): void {
+  const markType = stage1Schema.marks[markName];
+  const { from, to, empty } = view.state.selection;
+  if (!markType || empty) return;
+
+  let tr = view.state.tr.removeMark(from, to, markType);
+  if (color) tr = tr.addMark(from, to, markType.create({ color }));
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+}
+
+function syncYBlock(doc: Y.Doc, id: string, type: Stage1BlockType, text: string, pm: unknown): void {
+  const blocksMap = getBlocksMap(doc);
+  const existing = blocksMap.get(id);
+  const yBlock = existing && typeof existing === "object" && "set" in existing
+    ? existing as Y.Map<unknown>
+    : null;
+  const target = yBlock ?? new Y.Map<unknown>();
+  target.set("id", id);
+  target.set("type", type);
+  target.set("text", text);
+  target.set("pm", pm);
+  if (!yBlock) blocksMap.set(id, target);
+}
+
+function FloatingFormatToolbar({
+  state,
+  onToggle,
+  onColor,
+}: {
+  state: BubbleState;
+  onToggle: (mark: InlineMark) => void;
+  onColor: (kind: "text_color" | "highlight", color: string | null) => void;
+}) {
+  const [openPalette, setOpenPalette] = useState<"text_color" | "highlight" | null>(null);
 
   useEffect(() => {
-    if (!editor) return;
+    if (!state.visible) setOpenPalette(null);
+  }, [state.visible]);
 
-    const update = () => {
-      // Find the table node the cursor is inside
-      const { selection } = editor.state;
-      const $pos = selection.$from;
+  if (!state.visible) return null;
 
-      let tableNode: HTMLElement | null = null;
-      for (let depth = $pos.depth; depth >= 0; depth--) {
-        if ($pos.node(depth).type.name === "table") {
-          const domNode = editor.view.nodeDOM($pos.before(depth));
-          if (domNode instanceof HTMLElement) {
-            tableNode = domNode;
-          }
-          break;
-        }
-      }
-
-      if (!tableNode) {
-        setPos(null);
-        return;
-      }
-
-      // Position toolbar above the table, inside the scrollable container
-      const scrollContainer = editor.view.dom.closest(".overflow-y-auto");
-      if (!scrollContainer) {
-        setPos(null);
-        return;
-      }
-
-      const containerRect = scrollContainer.getBoundingClientRect();
-      const tableRect = tableNode.getBoundingClientRect();
-
-      setPos({
-        top: tableRect.top - containerRect.top + scrollContainer.scrollTop - 40,
-        left: tableRect.left - containerRect.left,
-        width: tableRect.width,
-      });
-    };
-
-    update();
-    editor.on("selectionUpdate", update);
-    editor.on("update", update);
-
-    // Also update on scroll
-    const scrollEl = editor.view.dom.closest(".overflow-y-auto");
-    const onScroll = () => update();
-    scrollEl?.addEventListener("scroll", onScroll, { passive: true });
-
-    return () => {
-      editor.off("selectionUpdate", update);
-      editor.off("update", update);
-      scrollEl?.removeEventListener("scroll", onScroll);
-    };
-  }, [editor]);
-
-  if (!pos || !editor) return null;
-
-  return (
+  return createPortal(
     <div
-      ref={toolbarRef}
-      className="absolute z-20 flex justify-center pointer-events-none"
-      style={{
-        top: `${pos.top}px`,
-        left: `${pos.left}px`,
-        width: `${pos.width}px`,
-      }}
+      className="motion-format-toolbar"
+      style={{ top: state.top, left: state.left }}
+      onMouseDown={(event) => event.preventDefault()}
     >
-      <div className="pointer-events-auto">
-        <TableToolbar editor={editor} />
-      </div>
-    </div>
+      {([
+        ["strong", "B"],
+        ["em", "I"],
+        ["underline", "U"],
+        ["strike", "S"],
+        ["code", "<>"],
+      ] as const).map(([mark, label]) => (
+        <button
+          key={mark}
+          type="button"
+          className={cn("motion-format-button", state.active[mark] && "active")}
+          onClick={() => onToggle(mark)}
+          title={mark}
+        >
+          {label}
+        </button>
+      ))}
+
+      {([
+        ["text_color", "A", state.textColor],
+        ["highlight", "Bg", state.highlightColor],
+      ] as const).map(([kind, label, value]) => (
+        <div key={kind} className="motion-format-palette-wrap">
+          <button
+            type="button"
+            className={cn("motion-format-button", value && "active")}
+            onClick={() => setOpenPalette((open) => open === kind ? null : kind)}
+            title={kind === "text_color" ? "Text color" : "Highlight color"}
+          >
+            <span style={kind === "text_color" && value ? { color: value } : undefined}>{label}</span>
+          </button>
+          {openPalette === kind && (
+            <div className="motion-format-palette">
+              {COLOR_PALETTE.map((color) => (
+                <button
+                  key={color.name}
+                  type="button"
+                  className="motion-format-swatch"
+                  onClick={() => {
+                    onColor(kind, color.value);
+                    setOpenPalette(null);
+                  }}
+                  title={color.name}
+                >
+                  <span
+                    style={{
+                      color: kind === "text_color" ? color.text : "var(--color-text)",
+                      background: kind === "highlight" ? color.bg : "transparent",
+                    }}
+                  >
+                    A
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>,
+    document.body,
   );
 }
 
 export function BlockEditor({ pageId }: BlockEditorProps) {
-  const { blocks, updateBlock, deleteBlock, createBlock, openPage, getBreadcrumbs } = useBlockStore();
-  const workspaceId = blocks.get(pageId)?.workspace_id ?? "";
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pageIdRef = useRef(pageId);
-  pageIdRef.current = pageId;
+  const {
+    blocks,
+    createBlock,
+    deleteBlock,
+    getBreadcrumbs,
+    getChildren,
+    loadChildren,
+    openPage,
+    updateBlock,
+  } = useBlockStore();
+  const page = blocks.get(pageId);
+  const workspaceId = page?.workspace_id ?? "";
+  const pageProps = page ? safeParseProps(page.properties) : {};
   const pageHistory = usePageHistory();
-  const [showToc, setShowToc] = useState(false);
-  const [showComments, setShowComments] = useState(false);
-  const [showImport, setShowImport] = useState(false);
+  const editorHostRef = useRef<HTMLDivElement>(null);
+  const editorViewRef = useRef<EditorView | null>(null);
+  const slashMenuRef = useRef<SlashMenuRef>(null);
+  const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const pageDocRef = useRef<Y.Doc | null>(null);
+  const lockedRef = useRef(false);
+  const slashStateRef = useRef<SlashState | null>(null);
+  const contentBlocksRef = useRef<Block[]>([]);
+  const [pageDoc, setPageDoc] = useState<Y.Doc | null>(null);
   const [locked, setLocked] = useState(false);
-  const [isInTable, setIsInTable] = useState(false);
+  const [slashState, setSlashState] = useState<SlashState | null>(null);
+  const [formatState, setFormatState] = useState<BubbleState>(EMPTY_BUBBLE_STATE);
 
-  // Track page visits in history + recents
+  const setSlashMenuState = useCallback((state: SlashState | null) => {
+    slashStateRef.current = state;
+    setSlashState(state);
+  }, []);
+
+  useEffect(() => {
+    lockedRef.current = locked;
+  }, [locked]);
+
+  useEffect(() => {
+    slashStateRef.current = slashState;
+  }, [slashState]);
+
   useEffect(() => {
     pageHistory.push(pageId);
     useRecentsStore.getState().addRecent(pageId);
-  }, [pageId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Remote sync via SignalR when enabled
-  const remoteSyncEnabled = useUIStore((s) => s.remoteSyncEnabled);
-  const remoteSyncUrl = useUIStore((s) => s.remoteSyncUrl);
+  }, [pageHistory, pageId]);
 
   useEffect(() => {
-    if (!remoteSyncEnabled || !workspaceId) return;
-    setWorkspaceId(workspaceId);
-    let cleanup: (() => void) | undefined;
-    connectToRemote(pageId, remoteSyncUrl).then((fn) => {
-      cleanup = fn;
-    }).catch((err) => {
-      console.warn("[Sync] Failed to connect:", err);
+    let cancelled = false;
+    getOrCreateDoc(pageId).then((doc) => {
+      if (!cancelled) {
+        pageDocRef.current = doc;
+        setPageDoc(doc);
+      }
     });
     return () => {
-      cleanup?.();
-      disconnectFromRemote(pageId);
+      cancelled = true;
+      void persistPageState(pageId);
     };
-  }, [pageId, workspaceId, remoteSyncEnabled, remoteSyncUrl]);
+  }, [pageId]);
 
-  const page = blocks.get(pageId);
-  const pageProps = page ? safeParseProps(page.properties) : {};
+  useEffect(() => {
+    if (!workspaceId) return;
+    void loadChildren(workspaceId, pageId).then(async (children) => {
+      const editableBlocks = children.filter((child) => child.type !== "page");
+      if (editableBlocks.length > 0) return;
+      await createBlock({
+        parentId: pageId,
+        type: "paragraph",
+        properties: { text: stripHtml(String(pageProps.content ?? EMPTY_PARAGRAPH)) },
+        workspaceId,
+      });
+    });
+  }, [createBlock, loadChildren, pageId, pageProps.content, workspaceId]);
+
+  const contentBlocks = useMemo(
+    () => getChildren(pageId).filter((block) => block.type !== "page").sort((a, b) => a.position - b.position),
+    [blocks, getChildren, pageId],
+  );
+  contentBlocksRef.current = contentBlocks;
+
+  const breadcrumbs = useMemo(
+    () => getBreadcrumbs(pageId),
+    [blocks, getBreadcrumbs, pageId],
+  );
 
   const wordCount = useMemo(() => {
-    const content = (pageProps.content as string) || "";
-    const text = content.replace(/<[^>]*>/g, " ").trim();
-    if (!text) return 0;
-    return text.split(/\s+/).filter(Boolean).length;
-  }, [pageProps.content]);
+    const text = contentBlocks.map(getBlockText).join(" ").trim();
+    return text ? text.split(/\s+/).filter(Boolean).length : 0;
+  }, [contentBlocks]);
 
-  const readingTime = useMemo(() => {
-    const mins = Math.max(1, Math.ceil(wordCount / 200));
-    return `${mins} min read`;
-  }, [wordCount]);
+  const persistNode = useCallback((id: string, node: ProseMirrorNode) => {
+    const doc = pageDocRef.current;
+    if (!doc) return;
+    const block = useBlockStore.getState().blocks.get(id);
+    if (!block) return;
 
-  const breadcrumbs = useMemo(() => getBreadcrumbs(pageId), [pageId, getBreadcrumbs, blocks]);
-
-  // Listen for "Sub-page" slash command
-  useEffect(() => {
-    const handleCreateSubpage = async () => {
-      if (!workspaceId) return;
-      try {
-        const child = await createBlock({
-          parentId: pageId,
-          type: "page",
-          properties: { text: "Untitled" },
-          workspaceId,
-        });
-        await openPage(workspaceId, child.id);
-      } catch (err) {
-        console.error("Failed to create sub-page:", err);
-      }
+    const type = nodeTypeToBlockType(node);
+    const text = node.textContent;
+    const properties = {
+      ...safeParseProps(block.properties),
+      text,
+      checked: node.type.name === "todo" ? Boolean(node.attrs.checked) : undefined,
+      pm: node.toJSON(),
     };
-    window.addEventListener("motion:create-subpage", handleCreateSubpage);
-    return () => window.removeEventListener("motion:create-subpage", handleCreateSubpage);
-  }, [pageId, workspaceId, createBlock, openPage]);
+    syncYBlock(doc, id, type, text, node.toJSON());
+
+    const existing = saveTimers.current.get(id);
+    if (existing) clearTimeout(existing);
+    saveTimers.current.set(id, setTimeout(() => {
+      saveTimers.current.delete(id);
+      void updateBlock(id, { type, properties });
+    }, 350));
+  }, [updateBlock]);
+
+  const persistDocument = useCallback((doc: ProseMirrorNode) => {
+    doc.forEach((node) => {
+      const id = node.attrs.id as string | null;
+      if (id && id !== "empty") persistNode(id, node);
+    });
+  }, [persistNode]);
+
+  const updateFormatState = useCallback((view: EditorView) => {
+    requestAnimationFrame(() => setFormatState(bubbleState(view)));
+  }, []);
+
+  const splitBlock = useCallback(async (view: EditorView, top: TopBlock) => {
+    if (!workspaceId || !pageDocRef.current) return true;
+    const nodeId = top.node.attrs.id as string | null;
+    const storedBlock = contentBlocksRef.current.find((item) => item.id === nodeId);
+    const block = storedBlock ?? (nodeId ? {
+      id: nodeId,
+      parent_id: pageId,
+      type: nodeTypeToBlockType(top.node),
+      properties: JSON.stringify({ text: top.node.textContent, pm: top.node.toJSON() }),
+      position: top.index,
+      workspace_id: workspaceId,
+      created_at: "",
+      updated_at: "",
+    } satisfies Block : null);
+    if (!block || top.node.type.name === "horizontal_rule") return true;
+
+    const offset = textOffset(view, top);
+    const leading = top.node.textContent.slice(0, offset);
+    const trailing = top.node.textContent.slice(offset);
+    const type = nodeTypeToBlockType(top.node);
+
+    await Promise.all(
+      contentBlocksRef.current
+        .slice(top.index + 1)
+        .map((item) => updateBlock(item.id, { position: item.position + 1 })),
+    );
+    const provisionalPm = makeNode("pending", type, trailing).toJSON();
+    const newBlock = await createBlock({
+      parentId: pageId,
+      type,
+      properties: { text: trailing, pm: provisionalPm },
+      position: block.position + 1,
+      workspaceId,
+    });
+
+    const insertedNode = blockToNode(newBlock, trailing);
+    const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index
+      ? blockToNode(block, leading)
+      : item.node);
+    nextNodes.splice(top.index + 1, 0, insertedNode);
+    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const inserted = topBlocks(nextDoc)[top.index + 1];
+    setSlashMenuState(null);
+    setEditorDoc(view, nextDoc, textPos(inserted, 0));
+    persistNode(block.id, nextNodes[top.index]);
+    syncYBlock(pageDocRef.current, newBlock.id, type, trailing, insertedNode.toJSON());
+    void updateBlock(newBlock.id, {
+      type,
+      properties: {
+        ...safeParseProps(newBlock.properties),
+        text: trailing,
+        pm: insertedNode.toJSON(),
+      },
+    });
+    return true;
+  }, [createBlock, pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
+
+  const mergeWithPrevious = useCallback(async (view: EditorView, top: TopBlock) => {
+    if (top.index <= 0 || textOffset(view, top) !== 0 || !pageDocRef.current) return false;
+    const currentId = top.node.attrs.id as string | null;
+    if (!currentId || currentId === "empty") return false;
+
+    const previous = topBlocks(view.state.doc)[top.index - 1];
+    const previousId = previous.node.attrs.id as string | null;
+    if (!previousId || previous.node.type.name === "horizontal_rule") return false;
+
+    const currentBlock = contentBlocksRef.current.find((item) => item.id === currentId);
+    const previousBlock = contentBlocksRef.current.find((item) => item.id === previousId);
+    if (!currentBlock || !previousBlock) return false;
+
+    const mergeOffset = previous.node.textContent.length;
+    const mergedText = `${previous.node.textContent}${top.node.textContent}`;
+    const mergedNode = blockToNode(previousBlock, mergedText);
+    const nextNodes = topBlocks(view.state.doc)
+      .filter((item) => item.index !== top.index)
+      .map((item) => item.index === previous.index ? mergedNode : item.node);
+    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextPrevious = topBlocks(nextDoc)[previous.index];
+
+    setSlashMenuState(null);
+    setEditorDoc(view, nextDoc, textPos(nextPrevious, mergeOffset));
+    persistNode(previousId, mergedNode);
+    getBlocksMap(pageDocRef.current).delete(currentId);
+    await deleteBlock(currentId);
+    return true;
+  }, [deleteBlock, persistNode, setSlashMenuState]);
+
+  const deleteEmptyBlock = useCallback(async (view: EditorView, top: TopBlock) => {
+    const id = top.node.attrs.id as string | null;
+    if (!id || id === "empty" || top.node.textContent.length > 0 || view.state.doc.childCount <= 1) {
+      return false;
+    }
+
+    const nextNodes = topBlocks(view.state.doc)
+      .filter((item) => item.index !== top.index)
+      .map((item) => item.node);
+    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const focusIndex = Math.min(top.index, nextNodes.length - 1);
+    const focusTop = topBlocks(nextDoc)[focusIndex];
+
+    setSlashMenuState(null);
+    setEditorDoc(view, nextDoc, textPos(focusTop, 0));
+    const doc = pageDocRef.current;
+    if (doc) getBlocksMap(doc).delete(id);
+    await deleteBlock(id);
+    return true;
+  }, [deleteBlock, setSlashMenuState]);
+
+  const applySlashCommand = useCallback((item: SlashCommandItem) => {
+    const view = editorViewRef.current;
+    if (!view) return;
+    const top = topBlockAt(view.state.doc, view.state.selection.from);
+    if (!top) return;
+    const id = top.node.attrs.id as string | null;
+    if (!id) return;
+
+    const localItem = item as LocalSlashItem;
+    const nextText = removeSlashTrigger(top.node.textContent);
+    const block = contentBlocksRef.current.find((item) => item.id === id) ?? {
+      id,
+      parent_id: pageId,
+      type: nodeTypeToBlockType(top.node),
+      properties: JSON.stringify({ text: top.node.textContent, pm: top.node.toJSON() }),
+      position: top.index,
+      workspace_id: workspaceId,
+      created_at: "",
+      updated_at: "",
+    } satisfies Block;
+    const nextNode = blockToNode({ ...block, type: localItem.blockType }, nextText);
+    const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
+    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextTop = topBlocks(nextDoc)[top.index];
+
+    setSlashMenuState(null);
+    setEditorDoc(view, nextDoc, textPos(nextTop, nextText.length));
+    persistNode(id, nextNode);
+    void updateBlock(id, {
+      type: localItem.blockType,
+      properties: {
+        ...safeParseProps(block.properties),
+        text: nextText,
+        pm: nextNode.toJSON(),
+      },
+    });
+  }, [pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
+
+  const handleKeyDown = useCallback((view: EditorView, event: KeyboardEvent): boolean => {
+    if (slashStateRef.current) {
+      if (["Escape", "ArrowUp", "ArrowDown", "Enter"].includes(event.key) && !(event.key === "Enter" && event.shiftKey)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "Escape") {
+          setSlashMenuState(null);
+          view.focus();
+          return true;
+        }
+        if (event.key === "Enter") {
+          const firstItem = filterSlashItems(LOCAL_SLASH_ITEMS, slashStateRef.current.query)[0];
+          if (firstItem && !slashMenuRef.current?.onKeyDown(event)) {
+            applySlashCommand(firstItem);
+          }
+          return true;
+        }
+        return slashMenuRef.current?.onKeyDown(event) ?? true;
+      }
+    }
+
+    return false;
+  }, [applySlashCommand, setSlashMenuState]);
+
+  useEffect(() => {
+    const host = editorHostRef.current;
+    if (!host || !pageDoc) return;
+
+    const view = new EditorView(host, {
+      state: EditorState.create({
+        doc: pageDocFromBlocks(contentBlocks),
+        plugins: [
+          history(),
+          keymap({
+            "Mod-b": toggleMark(stage1Schema.marks.strong),
+            "Mod-i": toggleMark(stage1Schema.marks.em),
+            "Mod-z": undo,
+            "Mod-y": redo,
+            "Shift-Mod-z": redo,
+          }),
+          keymap({
+            Enter: (_state, _dispatch, view) => {
+              if (!view) return false;
+              const top = topBlockAt(view.state.doc, view.state.selection.from);
+              if (!top) return false;
+              void splitBlock(view, top);
+              return true;
+            },
+            "Shift-Enter": (_state, _dispatch, view) => {
+              if (!view) return false;
+              const hardBreak = stage1Schema.nodes.hard_break.create();
+              view.dispatch(view.state.tr.replaceSelectionWith(hardBreak).scrollIntoView());
+              return true;
+            },
+            Backspace: (_state, _dispatch, view) => {
+              if (!view) return false;
+              const top = topBlockAt(view.state.doc, view.state.selection.from);
+              if (!top || !view.state.selection.empty || textOffset(view, top) !== 0) return false;
+              void mergeWithPrevious(view, top).then((merged) => {
+                if (!merged) void deleteEmptyBlock(view, top);
+              });
+              return true;
+            },
+          }),
+          keymap(baseKeymap),
+        ],
+      }),
+      editable: () => !lockedRef.current,
+      handleKeyDown,
+      handleClick(view, _pos, event) {
+        const target = event.target as HTMLElement;
+        const checkbox = target.closest("input[type='checkbox']");
+        const blockEl = target.closest("[data-block-id]");
+        const id = blockEl?.getAttribute("data-block-id");
+        if (!checkbox || !id) return false;
+        const top = topBlocks(view.state.doc).find((item) => item.node.attrs.id === id);
+        if (!top || top.node.type.name !== "todo") return false;
+
+        const checked = (checkbox as HTMLInputElement).checked;
+        const nextNode = stage1Schema.nodes.todo.create({ id, checked }, top.node.content);
+        const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
+        const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+        view.updateState(EditorState.create({ doc: nextDoc, plugins: view.state.plugins, selection: view.state.selection }));
+        persistNode(id, nextNode);
+        return false;
+      },
+      dispatchTransaction(transaction) {
+        const nextState = view.state.apply(transaction);
+        view.updateState(nextState);
+        updateFormatState(view);
+        if (!transaction.docChanged) return;
+
+        persistDocument(nextState.doc);
+        const top = topBlockAt(nextState.doc, nextState.selection.from);
+        const query = top ? slashQuery(top.node.textContent) : null;
+        if (query === null) {
+          setSlashMenuState(null);
+          return;
+        }
+        try {
+          const rect = view.coordsAtPos(nextState.selection.from);
+          setSlashMenuState({
+            query,
+            clientRect: new DOMRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top),
+          });
+        } catch {
+          setSlashMenuState(null);
+        }
+      },
+    });
+
+    editorViewRef.current = view;
+    return () => {
+      editorViewRef.current = null;
+      view.destroy();
+    };
+  }, [deleteEmptyBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, setSlashMenuState, splitBlock, updateFormatState]);
+
+  useEffect(() => {
+    const view = editorViewRef.current;
+    if (!view || contentBlocks.length === 0) return;
+    const onlyEmptyPlaceholder = view.state.doc.childCount === 1
+      && view.state.doc.firstChild?.attrs.id === "empty";
+    if (onlyEmptyPlaceholder) {
+      setEditorDoc(view, pageDocFromBlocks(contentBlocks), 1);
+    }
+  }, [contentBlocks]);
+
+  useEffect(() => {
+    editorViewRef.current?.setProps({ editable: () => !locked });
+  }, [locked]);
+
+  useEffect(() => {
+    const timers = saveTimers.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
   const handleTitleChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+    (e: ChangeEvent<HTMLInputElement>) => {
       if (!page) return;
-      const current = safeParseProps(page.properties);
-      updateBlock(pageId, {
-        properties: { ...current, text: e.target.value },
+      void updateBlock(pageId, {
+        properties: { ...pageProps, text: e.target.value },
       });
     },
-    [page, pageId, updateBlock]
+    [page, pageId, pageProps, updateBlock],
   );
 
   const handleEmojiChange = useCallback(
     (emoji: string | undefined) => {
-      if (!page) return;
-      const current = safeParseProps(page.properties);
-      updateBlock(pageId, {
-        properties: { ...current, emoji },
+      void updateBlock(pageId, {
+        properties: { ...pageProps, emoji },
       });
     },
-    [page, pageId, updateBlock]
+    [pageId, pageProps, updateBlock],
   );
 
   const handleCoverChange = useCallback(
     (cover: string | undefined) => {
-      if (!page) return;
-      const current = safeParseProps(page.properties);
-      updateBlock(pageId, {
-        properties: { ...current, cover },
+      void updateBlock(pageId, {
+        properties: { ...pageProps, cover },
       });
     },
-    [page, pageId, updateBlock]
+    [pageId, pageProps, updateBlock],
   );
 
-  const extensions = useMemo(() => [
-    StarterKit.configure({
-      heading: { levels: [1, 2, 3] },
-      codeBlock: false, // replaced by CodeBlockLowlight
-      // StarterKit v3 bundles link + underline — disable them so our
-      // standalone imports (with custom config) are used instead.
-      link: false,
-      underline: false,
-    }),
-    Placeholder.configure({
-      placeholder: ({ node }) => {
-        if (node.type.name === "heading") return "Heading";
-        return "Type '/' for commands...";
-      },
-    }),
-    Underline,
-    Link.configure({
-      openOnClick: false,
-      HTMLAttributes: { class: "editor-link" },
-    }),
-    TaskList,
-    TaskItem.configure({ nested: true }),
-    Image.configure({ inline: false, allowBase64: false }),
-    Highlight.configure({ multicolor: true }),
-    Typography,
-    TextStyle,
-    Color,
-    Superscript,
-    Subscript,
-    CodeBlockLowlight.extend({
-      renderHTML({ node, HTMLAttributes }) {
-        return [
-          "pre",
-          mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
-            "data-language": node.attrs.language || "plain",
-          }),
-          [
-            "code",
-            {
-              class: node.attrs.language
-                ? this.options.languageClassPrefix + node.attrs.language
-                : null,
-            },
-            0,
-          ],
-        ];
-      },
-    }).configure({
-      lowlight: createLowlight(common),
-    }),
-    Table.configure({
-      resizable: true,
-      HTMLAttributes: { class: "editor-table" },
-    }),
-    TableRow,
-    TableCell,
-    TableHeader,
-    Callout,
-    Details,
-    DetailsSummary,
-    DetailsContent,
-    BlockHandle,
-    Audio,
-    Columns,
-    Column,
-    WebBookmark,
-    FileBlock,
-    MathBlock,
-    Embed,
-    Comment,
-    Breadcrumb,
-    ButtonBlock,
-    SyncedBlock,
-    EmojiNode,
-    DateBlock,
-    FormBlock,
-    SlashCommands.configure({
-      suggestion: {
-        items: ({ query }: { query: string }) =>
-          filterSlashItems(getSlashCommandItems(), query),
-        render: createSlashMenuRenderer,
-      },
-    }),
-  ], []);
+  const toggleFormat = useCallback((mark: InlineMark) => {
+    const view = editorViewRef.current;
+    const markType = view ? stage1Schema.marks[mark] : null;
+    if (!view || !markType) return;
+    toggleInlineMark(view, markType);
+    setFormatState(bubbleState(view));
+  }, []);
 
-  const editor = useEditor(
-    {
-      extensions,
-      content: (pageProps.content as string) || "<p></p>",
-      editorProps: {
-        attributes: {
-          class: "tiptap-editor",
-          spellcheck: "true",
-        },
-        handleClick: (_view, _pos, event) => {
-          // Open links in system browser on Ctrl/Cmd+Click
-          const target = event.target as HTMLElement;
-          const link = target.closest("a");
-          if (link && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault();
-            const href = link.getAttribute("href");
-            if (href) {
-              openUrl(href).catch((err) =>
-                console.error("Failed to open URL:", err),
-              );
-            }
-            return true;
-          }
-          return false;
-        },
-        handlePaste: (view, event) => {
-          const items = event.clipboardData?.items;
-          if (!items) return false;
+  const setFormatColor = useCallback((kind: "text_color" | "highlight", color: string | null) => {
+    const view = editorViewRef.current;
+    if (!view) return;
+    setColorMark(view, kind, color);
+    setFormatState(bubbleState(view));
+  }, []);
 
-          for (const item of Array.from(items)) {
-            if (item.type.startsWith("image/")) {
-              event.preventDefault();
-              const file = item.getAsFile();
-              if (!file) return false;
+  if (!page || !pageDoc) return null;
 
-              if (isS3Configured()) {
-                uploadToS3(file, { prefix: "images" }).then((src) => {
-                  view.dispatch(
-                    view.state.tr.replaceSelectionWith(
-                      view.state.schema.nodes.image.create({ src })
-                    )
-                  );
-                }).catch(() => toast({ message: "Upload failed" }));
-              } else {
-                const reader = new FileReader();
-                reader.onload = (e) => {
-                  const src = e.target?.result as string;
-                  view.dispatch(
-                    view.state.tr.replaceSelectionWith(
-                      view.state.schema.nodes.image.create({ src })
-                    )
-                  );
-                };
-                reader.readAsDataURL(file);
-              }
-              return true;
-            }
-          }
-          return false;
-        },
-        handleDrop: (view, event) => {
-          const files = event.dataTransfer?.files;
-          if (!files || files.length === 0) return false;
-
-          const file = files[0];
-          if (!file.type.startsWith("image/")) return false;
-
-          event.preventDefault();
-          const dropPos = view.posAtCoords({
-            left: event.clientX,
-            top: event.clientY,
-          });
-
-          if (isS3Configured()) {
-            uploadToS3(file, { prefix: "images" }).then((src) => {
-              if (dropPos) {
-                view.dispatch(
-                  view.state.tr.insert(
-                    dropPos.pos,
-                    view.state.schema.nodes.image.create({ src })
-                  )
-                );
-              }
-            }).catch(() => toast({ message: "Upload failed" }));
-          } else {
-            const reader = new FileReader();
-            reader.onload = (e) => {
-              const src = e.target?.result as string;
-              if (dropPos) {
-                view.dispatch(
-                  view.state.tr.insert(
-                    dropPos.pos,
-                    view.state.schema.nodes.image.create({ src })
-                  )
-                );
-              }
-            };
-            reader.readAsDataURL(file);
-          }
-          return true;
-        },
-      },
-      onUpdate: ({ editor }) => {
-        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        const currentPageId = pageIdRef.current;
-        saveTimerRef.current = setTimeout(() => {
-          const html = editor.getHTML();
-          const currentProps = safeParseProps(
-            useBlockStore.getState().blocks.get(currentPageId)?.properties ?? "{}"
-          );
-          useBlockStore
-            .getState()
-            .updateBlock(currentPageId, {
-              properties: { ...currentProps, content: html },
-            })
-            .catch((err: unknown) =>
-              console.error("Failed to save content:", err)
-            );
-        }, SAVE_DEBOUNCE_MS);
-      },
-      onSelectionUpdate: ({ editor }) => {
-        setIsInTable(editor.isActive("table"));
-      },
-    },
-    [] // Editor created once — content swapped on page change
-  );
-
-  // Swap editor content when page changes (without recreating the editor)
-  useEffect(() => {
-    if (!editor || !page) return;
-    const content = (safeParseProps(page.properties).content as string) || "<p></p>";
-    // Flush any pending save for the PREVIOUS page before swapping
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    // setContent with emitUpdate=false to avoid triggering onUpdate
-    editor.commands.setContent(content, { emitUpdate: false });
-  }, [pageId, editor]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    };
-  }, [pageId]);
-
-  // Toggle editor editability based on lock state
-  useEffect(() => {
-    if (editor) editor.setEditable(!locked);
-  }, [locked, editor]);
-
-  if (!page) return null;
+  const title = getPageTitle(page);
+  const slashItems = slashState ? filterSlashItems(LOCAL_SLASH_ITEMS, slashState.query) : [];
 
   return (
-    <>
-    <TooltipProvider delayDuration={300}>
-      <div className="flex flex-col h-full overflow-hidden">
-        {/* ── Page Header / Breadcrumb bar ────────────── */}
-        <motion.div
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          className="flex items-center gap-1 px-6 py-2 border-b border-[var(--color-border)]/50
-                     text-xs text-[var(--color-text-muted)] shrink-0"
-        >
-          {/* Back / Forward navigation */}
-          <div className="flex items-center gap-0.5 mr-1">
-            <button
-              onClick={() => {
-                const prev = pageHistory.goBack();
-                if (prev && workspaceId) openPage(workspaceId, prev);
-              }}
-              disabled={!pageHistory.canGoBack()}
-              className="rounded-md p-1 hover:bg-[var(--color-bg-secondary)] disabled:opacity-25
-                         transition-colors cursor-pointer disabled:cursor-default"
-              title="Go back"
-            >
-              <ArrowLeft size={13} />
-            </button>
-            <button
-              onClick={() => {
-                const next = pageHistory.goForward();
-                if (next && workspaceId) openPage(workspaceId, next);
-              }}
-              disabled={!pageHistory.canGoForward()}
-              className="rounded-md p-1 hover:bg-[var(--color-bg-secondary)] disabled:opacity-25
-                         transition-colors cursor-pointer disabled:cursor-default"
-              title="Go forward"
-            >
-              <ArrowRight size={13} />
-            </button>
-          </div>
-
-          {breadcrumbs.map((crumb, i) => {
-            const crumbProps = safeParseProps(crumb.properties);
-            const title = (crumbProps.text as string) || "Untitled";
-            const isLast = i === breadcrumbs.length - 1;
-            return (
-              <span key={crumb.id} className="flex items-center gap-1 min-w-0">
-                {i === 0 && (
-                  <FileText size={12} className="text-[var(--color-accent)] shrink-0" />
-                )}
-                {i > 0 && (
-                  <ChevronRight size={10} className="text-[var(--color-text-muted)]/50 shrink-0" />
-                )}
-                {isLast ? (
-                  <span className="truncate max-w-[200px] text-[var(--color-text-secondary)]">
-                    {title}
-                  </span>
-                ) : (
-                  <button
-                    onClick={() => openPage(workspaceId, crumb.id)}
-                    className="truncate max-w-[140px] hover:text-[var(--color-text-secondary)]
-                               transition-colors cursor-pointer"
-                  >
-                    {title}
-                  </button>
-                )}
-              </span>
-            );
-          })}
-
-          <div className="flex-1" />
-
-          {/* Word count */}
-          <span className="text-[var(--color-text-muted)] tabular-nums">
-            {wordCount} {wordCount === 1 ? "word" : "words"}
-          </span>
-
-          <span className="text-[var(--color-border)]">·</span>
-
-          <span className="text-[var(--color-text-muted)]">
-            {readingTime}
-          </span>
-
-          <span className="text-[var(--color-border)]">·</span>
-
-          {/* Last edited */}
-          {page.updated_at && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="flex items-center gap-1 cursor-default">
-                  <Clock size={11} />
-                  {formatRelativeTime(page.updated_at)}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>
-                Last edited: {new Date(page.updated_at).toLocaleString()}
-              </TooltipContent>
-            </Tooltip>
-          )}
-
-          {/* Lock Toggle */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => setLocked((v) => !v)}
-                className={cn(
-                  "rounded p-1 transition-colors",
-                  locked
-                    ? "bg-yellow-500/20 text-yellow-400"
-                    : "hover:bg-[var(--color-surface)] text-[var(--color-text-muted)]",
-                )}
-              >
-                {locked ? <Lock size={14} /> : <Unlock size={14} />}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{locked ? "Unlock page" : "Lock page (read-only)"}</TooltipContent>
-          </Tooltip>
-
-          {/* TOC Toggle */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => setShowToc((v) => !v)}
-                className={cn(
-                  "rounded p-1 transition-colors",
-                  showToc
-                    ? "bg-[var(--color-accent)]/20 text-[var(--color-accent)]"
-                    : "hover:bg-[var(--color-surface)] text-[var(--color-text-muted)]",
-                )}
-              >
-                <ListTree size={14} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>Table of contents</TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => setShowComments((v) => !v)}
-                className={cn(
-                  "rounded p-1 transition-colors",
-                  showComments
-                    ? "bg-[var(--color-accent)]/20 text-[var(--color-accent)]"
-                    : "hover:bg-[var(--color-surface)] text-[var(--color-text-muted)]",
-                )}
-              >
-                <MessageSquare size={14} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>Comments</TooltipContent>
-          </Tooltip>
-
-          {/* More menu */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button className="rounded p-1 hover:bg-[var(--color-surface)] transition-colors">
-                <MoreHorizontal size={14} />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem
-                onClick={() => {
-                  if (editor) {
-                    navigator.clipboard.writeText(editor.getText());
-                    toast({ message: "Copied as plain text", duration: 2000 });
-                  }
-                }}
-              >
-                Copy as text
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  if (editor) {
-                    navigator.clipboard.writeText(editor.getHTML());
-                    toast({ message: "Copied as HTML", duration: 2000 });
-                  }
-                }}
-              >
-                Copy as HTML
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  if (editor) {
-                    const md = htmlToMarkdown(editor.getHTML());
-                    navigator.clipboard.writeText(md);
-                    toast({ message: "Copied as Markdown", duration: 2000 });
-                  }
-                }}
-              >
-                Copy as Markdown
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  if (editor) {
-                    const title = (pageProps.text as string) || "Untitled";
-                    const md = `# ${title}\n\n` + htmlToMarkdown(editor.getHTML());
-                    const blob = new Blob([md], { type: "text/markdown" });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${title.replace(/[^a-zA-Z0-9 ]/g, "").trim() || "page"}.md`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    toast({ message: "Downloaded as .md file", duration: 2000 });
-                  }
-                }}
-              >
-                Export as Markdown
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  if (!editor) return;
-                  const title = (pageProps.text as string) || "Untitled";
-                  const html = editor.getHTML();
-                  const printWindow = window.open("", "_blank");
-                  if (printWindow) {
-                    printWindow.document.write(`<!DOCTYPE html>
-<html><head><title>${title}</title>
-<style>
-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; line-height: 1.6; }
-h1 { font-size: 2rem; margin-bottom: 0.5em; }
-h2 { font-size: 1.5rem; }
-h3 { font-size: 1.25rem; }
-pre { background: #f5f5f5; padding: 1rem; border-radius: 6px; overflow-x: auto; }
-code { background: #f0f0f0; padding: 2px 4px; border-radius: 3px; font-size: 0.9em; }
-pre code { background: none; padding: 0; }
-blockquote { border-left: 3px solid #ddd; margin-left: 0; padding-left: 1rem; color: #666; }
-table { border-collapse: collapse; width: 100%; }
-th, td { border: 1px solid #ddd; padding: 8px 12px; text-align: left; }
-th { background: #f5f5f5; font-weight: 600; }
-img { max-width: 100%; height: auto; }
-ul[data-type="taskList"] { list-style: none; padding-left: 0; }
-ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 0.5rem; }
-@media print { body { margin: 0; } }
-</style>
-</head><body><h1>${title}</h1>${html}</body></html>`);
-                    printWindow.document.close();
-                    setTimeout(() => printWindow.print(), 250);
-                  }
-                }}
-              >
-                Print / PDF
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setShowImport(true)}>
-                Import content
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="text-red-400 focus:text-red-300 focus:bg-red-500/10"
-                onClick={() => {
-                  const title = (pageProps.text as string) || "Untitled";
-                  deleteBlock(pageId);
-                  toast({ message: `"${title}" deleted` });
-                }}
-              >
-                Delete page
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </motion.div>
-
-        {/* ── Page cover + emoji ─────────────────── */}
-        <PageHeader
-          emoji={pageProps.emoji as string | undefined}
-          cover={pageProps.cover as string | undefined}
-          coverYPosition={pageProps.coverYPosition as number | undefined}
-          onEmojiChange={handleEmojiChange}
-          onCoverChange={handleCoverChange}
-          onCoverYPositionChange={(y) => {
-            updateBlock(pageId, {
-              properties: { ...pageProps, coverYPosition: y },
-            });
-          }}
-        />
-
-        {/* ── Page title ────────────────────────── */}
-        <div className={cn(
-          "pb-4 px-8 w-full max-w-[720px] mx-auto shrink-0",
-          !pageProps.emoji && !pageProps.cover ? "pt-10" : "pt-2",
-        )}>
-          <input
-            type="text"
-            value={(pageProps.text as string) ?? "Untitled"}
-            onChange={handleTitleChange}
-            className="w-full text-[2.2rem] font-bold bg-transparent border-none outline-none
-                       text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]
-                       caret-[var(--color-accent)] leading-tight tracking-tight"
-            placeholder="Untitled"
-            spellCheck={false}
-          />
+    <div className="flex h-full flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center gap-1 border-b border-[var(--color-border)]/50 px-6 py-2 text-xs text-[var(--color-text-muted)]">
+        <div className="mr-1 flex items-center gap-0.5">
+          <button
+            onClick={() => {
+              const prev = pageHistory.goBack();
+              if (prev && workspaceId) void openPage(workspaceId, prev);
+            }}
+            disabled={!pageHistory.canGoBack()}
+            className="rounded-md p-1 transition-colors hover:bg-[var(--color-bg-secondary)] disabled:cursor-default disabled:opacity-25"
+            title="Go back"
+          >
+            <ArrowLeft size={13} />
+          </button>
+          <button
+            onClick={() => {
+              const next = pageHistory.goForward();
+              if (next && workspaceId) void openPage(workspaceId, next);
+            }}
+            disabled={!pageHistory.canGoForward()}
+            className="rounded-md p-1 transition-colors hover:bg-[var(--color-bg-secondary)] disabled:cursor-default disabled:opacity-25"
+            title="Go forward"
+          >
+            <ArrowRight size={13} />
+          </button>
         </div>
 
-        {/* Floating selection toolbar */}
-        {editor && <FloatingToolbar editor={editor} pageId={pageId} />}
+        {breadcrumbs.map((crumb, index) => {
+          const crumbTitle = getPageTitle(crumb);
+          const isLast = index === breadcrumbs.length - 1;
+          return (
+            <span key={crumb.id} className="flex min-w-0 items-center gap-1">
+              {index === 0 && <FileText size={12} className="shrink-0 text-[var(--color-accent)]" />}
+              {index > 0 && <ChevronRight size={10} className="shrink-0 text-[var(--color-text-muted)]/50" />}
+              {isLast ? (
+                <span className="max-w-[200px] truncate text-[var(--color-text-secondary)]">{crumbTitle}</span>
+              ) : (
+                <button
+                  onClick={() => void openPage(workspaceId, crumb.id)}
+                  className="max-w-[140px] truncate transition-colors hover:text-[var(--color-text-secondary)]"
+                >
+                  {crumbTitle}
+                </button>
+              )}
+            </span>
+          );
+        })}
 
-        {/* ── Editor body ───────────────────────── */}
-        <div className="flex flex-1 overflow-hidden">
-          <div className="flex-1 overflow-y-auto overflow-x-hidden relative">
-            <EditorContent editor={editor} />
-            {/* Table toolbar — floats above the active table */}
-            {editor && isInTable && (
-              <FloatingTableToolbar editor={editor} />
-            )}
-          </div>
+        <div className="flex-1" />
+        <span className="tabular-nums">
+          {wordCount} {wordCount === 1 ? "word" : "words"}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setLocked((value) => !value)}
+          className="h-7 px-2 text-xs"
+        >
+          {locked ? "Unlock" : "Lock"}
+        </Button>
+      </div>
 
-          {/* ── Table of Contents ──────────────── */}
-          {showToc && editor && (
-            <TableOfContents editor={editor} />
-          )}
+      <PageHeader
+        emoji={pageProps.emoji as string | undefined}
+        cover={pageProps.cover as string | undefined}
+        coverYPosition={pageProps.coverYPosition as number | undefined}
+        onEmojiChange={handleEmojiChange}
+        onCoverChange={handleCoverChange}
+        onCoverYPositionChange={(coverYPosition) => {
+          void updateBlock(pageId, {
+            properties: { ...pageProps, coverYPosition },
+          });
+        }}
+      />
 
-          {/* ── Comments Panel ─────────────────── */}
-          <CommentsPanel
-            pageId={pageId}
-            open={showComments}
-            onClose={() => setShowComments(false)}
-          />
+      <div
+        className={cn(
+          "mx-auto w-full max-w-[720px] shrink-0 px-8 pb-4",
+          !pageProps.emoji && !pageProps.cover ? "pt-10" : "pt-2",
+        )}
+      >
+        <input
+          type="text"
+          value={title}
+          onChange={handleTitleChange}
+          className="w-full border-none bg-transparent text-[2.2rem] font-bold leading-tight text-[var(--color-text)] outline-none caret-[var(--color-accent)] placeholder:text-[var(--color-text-muted)]"
+          placeholder="Untitled"
+          spellCheck={false}
+        />
+      </div>
+
+      <div className="motion-block-editor flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="motion-unified-editor mx-auto w-full max-w-[720px] px-12 pb-24">
+          <div ref={editorHostRef} />
         </div>
       </div>
-    </TooltipProvider>
 
-    <ImportDialog
-      open={showImport}
-      onOpenChange={setShowImport}
-      onImport={(html) => {
-        if (!editor) return;
-        editor.chain().focus().insertContent(html).run();
-        toast({ message: "Content imported successfully" });
-      }}
-    />
-    </>
+      {slashState && (
+        <SlashMenu
+          ref={slashMenuRef}
+          items={slashItems}
+          command={applySlashCommand}
+          clientRect={() => slashState.clientRect}
+        />
+      )}
+
+      <FloatingFormatToolbar
+        state={formatState}
+        onToggle={toggleFormat}
+        onColor={setFormatColor}
+      />
+    </div>
   );
 }

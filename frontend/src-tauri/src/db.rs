@@ -1,8 +1,8 @@
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, Database,
-    DatabaseBackend, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
-    Statement, sea_query::Expr,
+    sea_query::Expr, ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, Database,
+    DatabaseBackend, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Statement,
 };
+use serde_json::{json, Value};
 use std::path::PathBuf;
 use uuid::Uuid;
 
@@ -165,12 +165,20 @@ fn now_str() -> String {
         .to_string()
 }
 
+fn parse_properties(properties: &str) -> Value {
+    serde_json::from_str(properties).unwrap_or_else(|_| json!({}))
+}
+
+fn serialize_properties(properties: Value) -> String {
+    serde_json::to_string(&properties).unwrap_or_else(|_| "{}".to_string())
+}
+
 fn to_block_row(m: block::Model) -> BlockRow {
     BlockRow {
         id: m.id,
         parent_id: m.parent_id,
         block_type: m.block_type,
-        properties: m.properties,
+        properties: serialize_properties(m.properties),
         position: m.position,
         workspace_id: m.workspace_id,
         created_at: m.created_at,
@@ -240,7 +248,12 @@ pub async fn get_children(
         None => query.filter(block::Column::ParentId.is_null()),
     };
 
-    Ok(query.all(conn).await?.into_iter().map(to_block_row).collect())
+    Ok(query
+        .all(conn)
+        .await?
+        .into_iter()
+        .map(to_block_row)
+        .collect())
 }
 
 pub async fn get_block(
@@ -269,7 +282,7 @@ pub async fn create_block(
         id: Set(id.clone()),
         parent_id: Set(parent_id.map(|s| s.to_string())),
         block_type: Set(block_type.to_string()),
-        properties: Set(properties.to_string()),
+        properties: Set(parse_properties(properties)),
         position: Set(position),
         workspace_id: Set(workspace_id.to_string()),
         yjs_state: Set(None),
@@ -323,7 +336,7 @@ pub async fn update_block(
         active.block_type = Set(t.to_string());
     }
     if let Some(p) = properties {
-        active.properties = Set(p.to_string());
+        active.properties = Set(parse_properties(p));
     }
     if let Some(pos) = position {
         active.position = Set(pos);
@@ -346,10 +359,7 @@ pub async fn update_block(
     Ok(true)
 }
 
-pub async fn delete_block(
-    conn: &DatabaseConnection,
-    id: &str,
-) -> Result<bool, sea_orm::DbErr> {
+pub async fn delete_block(conn: &DatabaseConnection, id: &str) -> Result<bool, sea_orm::DbErr> {
     let Some(row) = block::Entity::find_by_id(id).one(conn).await? else {
         return Ok(false);
     };
@@ -475,10 +485,7 @@ pub async fn get_pending_syncs(
         .collect())
 }
 
-pub async fn mark_synced(
-    conn: &DatabaseConnection,
-    ids: &[i64],
-) -> Result<(), sea_orm::DbErr> {
+pub async fn mark_synced(conn: &DatabaseConnection, ids: &[i64]) -> Result<(), sea_orm::DbErr> {
     sync_queue::Entity::update_many()
         .col_expr(sync_queue::Column::Synced, Expr::value(1))
         .filter(sync_queue::Column::Id.is_in(ids.to_vec()))

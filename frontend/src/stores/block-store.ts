@@ -33,6 +33,9 @@ interface BlockState {
   /** Set the active page and load its children */
   openPage: (workspaceId: string, pageId: string) => Promise<void>;
 
+  /** Set active page when workspace context is unavailable, e.g. deep links */
+  setActivePageId: (pageId: string | null) => void;
+
   /** Create a new block */
   createBlock: (params: {
     parentId?: string | null;
@@ -152,6 +155,8 @@ export const useBlockStore = create<BlockState>((set, get) => ({
       set({ isLoading: false });
     }
   },
+
+  setActivePageId: (pageId) => set({ activePageId: pageId }),
 
   createBlock: async (params) => {
     const siblings = get().getChildren(params.parentId ?? '');
