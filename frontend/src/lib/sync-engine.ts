@@ -1,15 +1,15 @@
 /**
- * CRDT Sync Engine — bridges Yjs documents with the Tauri local DB and remote SignalR server.
+ * CRDT Sync Engine — bridges Yjs documents with the Tauri local DB and remote Hocuspocus server.
  *
  * Architecture:
  * 1. Each page is a Yjs Doc that tracks all block changes as CRDT operations
  * 2. Local changes → saved as Yjs binary state in SQLite immediately (instant, offline-first)
- * 3. When online → incremental Yjs updates sent via WebSocket to SignalR hub
+ * 3. When online → incremental Yjs updates sent via WebSocket to Hocuspocus
  * 4. Incoming remote updates merged automatically by Yjs (conflict-free)
  * 5. On reconnect → full state exchange ensures convergence
  */
 import * as Y from 'yjs';
-import { SignalRSyncProvider } from './signalr-sync-provider';
+import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
 import * as bridge from './tauri-bridge';
 
 // ── Types ───────────────────────────────────────────────────────
@@ -22,7 +22,7 @@ type StatusListener = (status: SyncStatus) => void;
 
 /** Cache of Yjs documents keyed by page block id */
 const docs = new Map<string, Y.Doc>();
-const providers = new Map<string, SignalRSyncProvider>();
+const providers = new Map<string, HocuspocusProvider>();
 const updateHandlers = new Map<string, (update: Uint8Array, origin: unknown) => void>();
 
 /** Global connectivity status */
@@ -112,9 +112,9 @@ export function getBlocksMap(doc: Y.Doc): Y.Map<unknown> {
 
 // ── WebSocket Sync Provider ─────────────────────────────────────
 
-const DEFAULT_HUB_URL = 'http://localhost:5000/hubs/sync';
+const DEFAULT_SYNC_URL = 'ws://localhost:1234';
 
-/** Workspace ID to use for SignalR groups (stored externally) */
+/** Workspace ID is tracked for future auth/scoping hooks. */
 let currentWorkspaceId = '';
 
 export function setWorkspaceId(id: string): void {
@@ -122,12 +122,12 @@ export function setWorkspaceId(id: string): void {
 }
 
 /**
- * Connect a Yjs document to the remote SignalR SyncHub.
+ * Connect a Yjs document to the remote Hocuspocus sync server.
  * Returns a cleanup function.
  */
 export async function connectToRemote(
   pageId: string,
-  hubUrl: string = DEFAULT_HUB_URL,
+  syncUrl: string = DEFAULT_SYNC_URL,
 ): Promise<() => void> {
   const doc = await getOrCreateDoc(pageId);
 
@@ -139,28 +139,28 @@ export async function connectToRemote(
   remoteEnabled = true;
   setStatus('connecting');
 
-  const provider = new SignalRSyncProvider(doc, {
-    hubUrl,
-    workspaceId: currentWorkspaceId,
-    blockId: pageId,
-    autoConnect: true,
-  });
-
-  provider.onStatusChange((providerStatus) => {
-    switch (providerStatus) {
-      case 'connected':
-        setStatus('online');
-        break;
-      case 'disconnected':
-        setStatus('offline');
-        break;
-      case 'connecting':
-        setStatus('connecting');
-        break;
-      case 'error':
-        setStatus('error');
-        break;
-    }
+  const provider = new HocuspocusProvider({
+    url: syncUrl,
+    name: pageId,
+    document: doc,
+    token: currentWorkspaceId,
+    onStatus: ({ status }) => {
+      switch (status) {
+        case WebSocketStatus.Connected:
+          setStatus('online');
+          break;
+        case WebSocketStatus.Connecting:
+          setStatus('connecting');
+          break;
+        case WebSocketStatus.Disconnected:
+          setStatus('offline');
+          break;
+      }
+    },
+    onAuthenticationFailed: ({ reason }) => {
+      console.error(`[Sync] Hocuspocus authentication failed for ${pageId}:`, reason);
+      setStatus('error');
+    },
   });
 
   providers.set(pageId, provider);
@@ -172,7 +172,7 @@ export async function connectToRemote(
 export function disconnectFromRemote(pageId: string): void {
   const provider = providers.get(pageId);
   if (provider) {
-    void provider.destroy();
+    provider.destroy();
     providers.delete(pageId);
   }
   // Update status based on remaining providers
@@ -204,17 +204,15 @@ export async function persistPageState(pageId: string): Promise<void> {
 
 /**
  * Flush pending sync items from the local queue to the remote server.
- * Called periodically — marks items as synced once the WebSocket provider
- * has handled transmission (Yjs update mechanism handles the actual data flow).
+ * Called periodically — marks items as synced once Hocuspocus is online.
  */
 export async function flushSyncQueue(): Promise<void> {
   try {
     const pending = await bridge.getPendingSyncs();
     if (pending.length === 0) return;
 
-    // If we're online, the WebSocket provider is already transmitting
-    // Yjs updates. We can mark sync_queue items as synced since the
-    // CRDT state is the source of truth and is being relayed.
+    // If we're online, Hocuspocus is already transmitting Yjs updates.
+    // The CRDT state is the source of truth and is being relayed.
     if (currentStatus === 'online') {
       const ids = pending.map((item) => item.id);
       await bridge.markSynced(ids);
@@ -257,8 +255,7 @@ export async function destroyAll(): Promise<void> {
   saveTimers.clear();
 
   // Disconnect providers
-  const destroyPromises = Array.from(providers.values()).map((p) => p.destroy());
-  await Promise.allSettled(destroyPromises);
+  providers.forEach((provider) => provider.destroy());
   providers.clear();
 
   // Remove update handlers and destroy docs

@@ -49,8 +49,9 @@ applyTheme(savedTheme);
 
 const savedSyncEnabled = localStorage.getItem("motion-remote-sync") === "true";
 const savedSyncUrl = localStorage.getItem("motion-remote-sync-url")
+  || import.meta.env.VITE_SYNC_WS_URL
   || import.meta.env.VITE_SYNC_HUB_URL
-  || "http://localhost:5000/hubs/sync";
+  || "ws://localhost:1234";
 const savedSaveMode = (localStorage.getItem("motion-save-mode") as SaveMode) || "auto";
 const savedSaveInterval = Number(localStorage.getItem("motion-save-interval")) || 5;
 const savedSaveIntervalUnit = (localStorage.getItem("motion-save-interval-unit") as IntervalUnit) || "minutes";

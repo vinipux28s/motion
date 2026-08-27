@@ -14,10 +14,11 @@ import { SlashMenu, type SlashMenuRef } from "./SlashMenu";
 import { PageHeader } from "./PageHeader";
 import { Button } from "@/components/ui/button";
 import { useBlockStore } from "@/stores/block-store";
+import { useUIStore } from "@/stores/ui-store";
 import { usePageHistory } from "@/stores/page-history";
 import { useRecentsStore } from "@/stores/recents-store";
 import { cn } from "@/lib/utils";
-import { getBlocksMap, getOrCreateDoc, persistPageState } from "@/lib/sync-engine";
+import { connectToRemote, getBlocksMap, getOrCreateDoc, persistPageState } from "@/lib/sync-engine";
 import { filterSlashItems, type SlashCommandItem } from "@/extensions/slash-commands";
 import type { Block, BlockProperties, BlockType } from "@/types";
 
@@ -674,6 +675,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   } = useBlockStore();
   const page = blocks.get(pageId);
   const workspaceId = page?.workspace_id ?? "";
+  const remoteSyncEnabled = useUIStore((state) => state.remoteSyncEnabled);
+  const remoteSyncUrl = useUIStore((state) => state.remoteSyncUrl);
   const pageProps = page ? safeParseProps(page.properties) : {};
   const pageHistory = usePageHistory();
   const editorHostRef = useRef<HTMLDivElement>(null);
@@ -720,6 +723,26 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       void persistPageState(pageId);
     };
   }, [pageId]);
+
+  useEffect(() => {
+    if (!pageDoc || !remoteSyncEnabled) return;
+
+    let cleanup: (() => void) | null = null;
+    let cancelled = false;
+
+    void connectToRemote(pageId, remoteSyncUrl).then((disconnect) => {
+      if (cancelled) {
+        disconnect();
+        return;
+      }
+      cleanup = disconnect;
+    });
+
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, [pageDoc, pageId, remoteSyncEnabled, remoteSyncUrl]);
 
   useEffect(() => {
     if (!workspaceId) return;
