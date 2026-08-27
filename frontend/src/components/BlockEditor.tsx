@@ -4,10 +4,10 @@ import { EditorState, Selection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { Schema, type MarkType, type Node as ProseMirrorNode, type NodeSpec } from "@tiptap/pm/model";
 import { baseKeymap, toggleMark } from "@tiptap/pm/commands";
-import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { schema as basicSchema } from "@tiptap/pm/schema-basic";
 import * as Y from "yjs";
+import { initProseMirrorDoc, prosemirrorToYXmlFragment, redoCommand, undoCommand, ySyncPlugin, yUndoPlugin } from "y-prosemirror";
 import { ArrowLeft, ArrowRight, ChevronRight, FileText } from "lucide-react";
 
 import { SlashMenu, type SlashMenuRef } from "./SlashMenu";
@@ -18,7 +18,7 @@ import { useUIStore } from "@/stores/ui-store";
 import { usePageHistory } from "@/stores/page-history";
 import { useRecentsStore } from "@/stores/recents-store";
 import { cn } from "@/lib/utils";
-import { connectToRemote, getBlocksMap, getOrCreateDoc, persistPageState } from "@/lib/sync-engine";
+import { connectToRemote, getXmlFragment, getOrCreateDoc, persistPageState } from "@/lib/sync-engine";
 import { filterSlashItems, type SlashCommandItem } from "@/extensions/slash-commands";
 import type { Block, BlockProperties, BlockType } from "@/types";
 
@@ -60,14 +60,6 @@ interface TopBlock {
   node: ProseMirrorNode;
   pos: number;
   index: number;
-}
-
-interface SyncedYBlock {
-  id: string;
-  type: Stage1BlockType;
-  text: string;
-  pm: unknown;
-  position: number;
 }
 
 type InlineMark = "strong" | "em" | "underline" | "strike" | "code";
@@ -448,51 +440,12 @@ function pageDocFromBlocks(blocks: Block[]): ProseMirrorNode {
   return stage1Schema.nodes.doc.create(null, nodes);
 }
 
-function syncedBlockToNode(block: SyncedYBlock): ProseMirrorNode {
-  return blockToNode({
-    id: block.id,
-    parent_id: null,
-    type: block.type,
-    properties: JSON.stringify({ text: block.text, pm: block.pm }),
-    position: block.position,
-    workspace_id: "",
-    created_at: "",
-    updated_at: "",
-  });
-}
-
-function yMapValueToSyncedBlock(value: unknown): SyncedYBlock | null {
-  if (!value || typeof value !== "object" || !("get" in value)) return null;
-
-  const yBlock = value as Y.Map<unknown>;
-  const id = yBlock.get("id");
-  if (typeof id !== "string") return null;
-
-  const type = normalizeType(String(yBlock.get("type") ?? "paragraph") as BlockType);
-  const text = String(yBlock.get("text") ?? "");
-  const positionValue = yBlock.get("position");
-  const position = typeof positionValue === "number" ? positionValue : Number.MAX_SAFE_INTEGER;
-
-  return {
-    id,
-    type,
-    text,
-    pm: yBlock.get("pm"),
-    position,
-  };
-}
-
-function pageDocFromYBlocks(blocksMap: Y.Map<unknown>, fallbackBlocks: Block[]): ProseMirrorNode {
-  const yBlocks = Array.from(blocksMap.values())
-    .map(yMapValueToSyncedBlock)
-    .filter((block): block is SyncedYBlock => Boolean(block))
-    .sort((a, b) => a.position - b.position);
-
-  if (yBlocks.length > 0) {
-    return stage1Schema.nodes.doc.create(null, yBlocks.map(syncedBlockToNode));
+function getOrSeedEditorFragment(doc: Y.Doc, blocks: Block[]): Y.XmlFragment {
+  const fragment = getXmlFragment(doc);
+  if (fragment.length === 0) {
+    prosemirrorToYXmlFragment(pageDocFromBlocks(blocks), fragment);
   }
-
-  return pageDocFromBlocks(fallbackBlocks);
+  return fragment;
 }
 
 function topBlocks(doc: ProseMirrorNode): TopBlock[] {
@@ -527,23 +480,10 @@ function textOffset(view: EditorView, top: TopBlock): number {
 }
 
 function setEditorDoc(view: EditorView, doc: ProseMirrorNode, position?: number): void {
-  const state = EditorState.create({
-    doc,
-    plugins: view.state.plugins,
-    selection: position === undefined ? Selection.near(doc.resolve(1)) : Selection.near(doc.resolve(position)),
-  });
-  view.updateState(state);
+  const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content);
+  const nextPosition = Math.min(position ?? 1, tr.doc.content.size);
+  view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(nextPosition))).scrollIntoView());
   requestAnimationFrame(() => view.focus());
-}
-
-function applyRemoteEditorDoc(view: EditorView, doc: ProseMirrorNode): void {
-  const position = Math.min(view.state.selection.from, doc.content.size);
-  const state = EditorState.create({
-    doc,
-    plugins: view.state.plugins,
-    selection: Selection.near(doc.resolve(position)),
-  });
-  view.updateState(state);
 }
 
 function slashQuery(text: string): string | null {
@@ -625,21 +565,6 @@ function setColorMark(view: EditorView, markName: "text_color" | "highlight", co
   if (color) tr = tr.addMark(from, to, markType.create({ color }));
   view.dispatch(tr.scrollIntoView());
   view.focus();
-}
-
-function syncYBlock(doc: Y.Doc, id: string, type: Stage1BlockType, text: string, pm: unknown, position: number): void {
-  const blocksMap = getBlocksMap(doc);
-  const existing = blocksMap.get(id);
-  const yBlock = existing && typeof existing === "object" && "set" in existing
-    ? existing as Y.Map<unknown>
-    : null;
-  const target = yBlock ?? new Y.Map<unknown>();
-  target.set("id", id);
-  target.set("type", type);
-  target.set("text", text);
-  target.set("pm", pm);
-  target.set("position", position);
-  if (!yBlock) blocksMap.set(id, target);
 }
 
 function FloatingFormatToolbar({
@@ -841,8 +766,6 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   }, [contentBlocks]);
 
   const persistNode = useCallback((id: string, node: ProseMirrorNode, position: number) => {
-    const doc = pageDocRef.current;
-    if (!doc) return;
     const block = useBlockStore.getState().blocks.get(id);
     if (!block) return;
 
@@ -854,13 +777,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       checked: node.type.name === "todo" ? Boolean(node.attrs.checked) : undefined,
       pm: node.toJSON(),
     };
-    syncYBlock(doc, id, type, text, node.toJSON(), position);
 
     const existing = saveTimers.current.get(id);
     if (existing) clearTimeout(existing);
     saveTimers.current.set(id, setTimeout(() => {
       saveTimers.current.delete(id);
-      void updateBlock(id, { type, properties });
+      void updateBlock(id, { type, properties, position });
     }, 350));
   }, [updateBlock]);
 
@@ -874,28 +796,6 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const updateFormatState = useCallback((view: EditorView) => {
     requestAnimationFrame(() => setFormatState(bubbleState(view)));
   }, []);
-
-  useEffect(() => {
-    if (!pageDoc) return;
-
-    const blocksMap = getBlocksMap(pageDoc);
-    const handleRemoteBlocks = (_events: Y.YEvent<Y.AbstractType<unknown>>[], transaction: Y.Transaction) => {
-      if (transaction.local) return;
-
-      const view = editorViewRef.current;
-      if (!view) return;
-
-      const nextDoc = pageDocFromYBlocks(blocksMap, contentBlocksRef.current);
-      if (JSON.stringify(view.state.doc.toJSON()) === JSON.stringify(nextDoc.toJSON())) return;
-
-      applyRemoteEditorDoc(view, nextDoc);
-      setSlashMenuState(null);
-      updateFormatState(view);
-    };
-
-    blocksMap.observeDeep(handleRemoteBlocks);
-    return () => blocksMap.unobserveDeep(handleRemoteBlocks);
-  }, [pageDoc, setSlashMenuState, updateFormatState]);
 
   const splitBlock = useCallback(async (view: EditorView, top: TopBlock) => {
     if (!workspaceId || !pageDocRef.current) return true;
@@ -942,7 +842,6 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(inserted, 0));
     persistNode(block.id, nextNodes[top.index], top.index);
-    syncYBlock(pageDocRef.current, newBlock.id, type, trailing, insertedNode.toJSON(), top.index + 1);
     void updateBlock(newBlock.id, {
       type,
       properties: {
@@ -979,7 +878,6 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(nextPrevious, mergeOffset));
     persistNode(previousId, mergedNode, previous.index);
-    getBlocksMap(pageDocRef.current).delete(currentId);
     await deleteBlock(currentId);
     return true;
   }, [deleteBlock, persistNode, setSlashMenuState]);
@@ -999,8 +897,6 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
     setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(focusTop, 0));
-    const doc = pageDocRef.current;
-    if (doc) getBlocksMap(doc).delete(id);
     await deleteBlock(id);
     return true;
   }, [deleteBlock, setSlashMenuState]);
@@ -1070,18 +966,21 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   useEffect(() => {
     const host = editorHostRef.current;
     if (!host || !pageDoc) return;
+    const yXmlFragment = getOrSeedEditorFragment(pageDoc, contentBlocks);
+    const { doc, mapping } = initProseMirrorDoc(yXmlFragment, stage1Schema);
 
     const view = new EditorView(host, {
       state: EditorState.create({
-        doc: pageDocFromYBlocks(getBlocksMap(pageDoc), contentBlocks),
+        doc,
         plugins: [
-          history(),
+          ySyncPlugin(yXmlFragment, { mapping }),
+          yUndoPlugin(),
           keymap({
             "Mod-b": toggleMark(stage1Schema.marks.strong),
             "Mod-i": toggleMark(stage1Schema.marks.em),
-            "Mod-z": undo,
-            "Mod-y": redo,
-            "Shift-Mod-z": redo,
+            "Mod-z": undoCommand,
+            "Mod-y": redoCommand,
+            "Shift-Mod-z": redoCommand,
           }),
           keymap({
             Enter: (_state, _dispatch, view) => {
@@ -1125,7 +1024,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         const nextNode = stage1Schema.nodes.todo.create({ id, checked }, top.node.content);
         const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
         const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
-        view.updateState(EditorState.create({ doc: nextDoc, plugins: view.state.plugins, selection: view.state.selection }));
+        setEditorDoc(view, nextDoc, view.state.selection.from);
         persistNode(id, nextNode, top.index);
         return false;
       },

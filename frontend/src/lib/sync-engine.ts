@@ -22,7 +22,7 @@ type StatusListener = (status: SyncStatus) => void;
 
 /** Cache of Yjs documents keyed by page block id */
 const docs = new Map<string, Y.Doc>();
-const providers = new Map<string, HocuspocusProvider>();
+const providers = new Map<string, { provider: HocuspocusProvider; refs: number }>();
 const updateHandlers = new Map<string, (update: Uint8Array, origin: unknown) => void>();
 
 /** Global connectivity status */
@@ -131,8 +131,9 @@ export async function connectToRemote(
 ): Promise<() => void> {
   const doc = await getOrCreateDoc(pageId);
 
-  // Don't double-connect
-  if (providers.has(pageId)) {
+  const existing = providers.get(pageId);
+  if (existing) {
+    existing.refs += 1;
     return () => disconnectFromRemote(pageId);
   }
 
@@ -167,18 +168,22 @@ export async function connectToRemote(
     },
   });
 
-  providers.set(pageId, provider);
+  providers.set(pageId, { provider, refs: 1 });
 
   return () => disconnectFromRemote(pageId);
 }
 
 /** Disconnect and destroy the provider for a page */
 export function disconnectFromRemote(pageId: string): void {
-  const provider = providers.get(pageId);
-  if (provider) {
-    provider.destroy();
-    providers.delete(pageId);
-  }
+  const entry = providers.get(pageId);
+  if (!entry) return;
+
+  entry.refs -= 1;
+  if (entry.refs > 0) return;
+
+  entry.provider.destroy();
+  providers.delete(pageId);
+
   // Update status based on remaining providers
   if (providers.size === 0) {
     setStatus(remoteEnabled ? 'offline' : 'local');
@@ -259,7 +264,7 @@ export async function destroyAll(): Promise<void> {
   saveTimers.clear();
 
   // Disconnect providers
-  providers.forEach((provider) => provider.destroy());
+  providers.forEach(({ provider }) => provider.destroy());
   providers.clear();
 
   // Remove update handlers and destroy docs
