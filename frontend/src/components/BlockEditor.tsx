@@ -6,6 +6,7 @@ import { schema } from "@tiptap/pm/schema-basic";
 import { baseKeymap, toggleMark } from "@tiptap/pm/commands";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
+import { TextSelection } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import * as Y from "yjs";
 import { ArrowLeft, ArrowRight, ChevronRight, FileText, Plus } from "lucide-react";
@@ -168,8 +169,22 @@ function getPageTitle(page: Block | undefined): string {
 }
 
 function slashQuery(text: string): string | null {
-  const match = text.match(/^\/([^\s]*)$/);
+  const match = text.match(/(?:^| )\/([^\s]*)$/);
   return match ? match[1] : null;
+}
+
+function removeSlashTrigger(text: string): string {
+  return text.replace(/(^| )\/[^\s]*$/, "$1");
+}
+
+function setViewDoc(view: EditorView, doc: ProseMirrorNode, cursorOffset: number): void {
+  const state = EditorState.create({
+    doc,
+    plugins: view.state.plugins,
+    selection: TextSelection.create(doc, Math.max(1, cursorOffset + 1)),
+  });
+  view.updateState(state);
+  requestAnimationFrame(() => view.focus());
 }
 
 function VanillaProseMirrorBlock({
@@ -189,7 +204,7 @@ function VanillaProseMirrorBlock({
   autoFocus: boolean;
   locked: boolean;
   onEnter: () => void;
-  onKeyDown: (blockId: string, event: KeyboardEvent) => boolean;
+  onKeyDown: (blockId: string, view: EditorView, event: KeyboardEvent) => boolean;
   onPersist: (block: Block, doc: ProseMirrorNode, text: string) => void;
   onRegisterView: (blockId: string, view: EditorView | null) => void;
   onSlashChange: (blockId: string, query: string, clientRect: DOMRect) => void;
@@ -239,7 +254,7 @@ function VanillaProseMirrorBlock({
     const view = new EditorView(host, {
       state,
       editable: () => !lockedRef.current,
-      handleKeyDown: (_view, event) => keyDownRef.current(block.id, event),
+      handleKeyDown: (activeView, event) => keyDownRef.current(block.id, activeView, event),
       dispatchTransaction(transaction) {
         const nextState = view.state.apply(transaction);
         view.updateState(nextState);
@@ -311,6 +326,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const {
     blocks,
     createBlock,
+    deleteBlock,
     getBreadcrumbs,
     getChildren,
     loadChildren,
@@ -404,20 +420,6 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     [],
   );
 
-  const handleBlockKeyDown = useCallback(
-    (blockId: string, event: KeyboardEvent) => {
-      if (slashState?.blockId !== blockId) return false;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setSlashState(null);
-        viewsRef.current.get(blockId)?.focus();
-        return true;
-      }
-      return slashMenuRef.current?.onKeyDown(event) ?? false;
-    },
-    [slashState?.blockId],
-  );
-
   const persistBlock = useCallback(
     (block: Block, doc: ProseMirrorNode, text: string) => {
       const existing = saveTimers.current.get(block.id);
@@ -472,6 +474,153 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     [contentBlocks.length, createBlock, pageId, rowVirtualizer, workspaceId],
   );
 
+  const replaceBlock = useCallback(
+    (block: Block, type: BlockType, text: string, cursorOffset?: number) => {
+      if (!pageDoc) return;
+      const doc = createDoc(type, text);
+      const yBlock = getOrSeedYBlock(pageDoc, block);
+      yBlock.set("type", type);
+      yBlock.set("text", text);
+      yBlock.set("pm", doc.toJSON());
+      void updateBlock(block.id, {
+        type,
+        properties: {
+          ...safeParseProps(block.properties),
+          text,
+          pm: doc.toJSON(),
+        },
+      });
+
+      const view = viewsRef.current.get(block.id);
+      if (view && cursorOffset !== undefined) {
+        setViewDoc(view, doc, cursorOffset);
+      }
+    },
+    [pageDoc, updateBlock],
+  );
+
+  const splitBlock = useCallback(
+    async (blockId: string, view: EditorView) => {
+      if (!workspaceId || !pageDoc) return;
+      const block = useBlockStore.getState().blocks.get(blockId);
+      if (!block) return;
+
+      const index = contentBlocks.findIndex((item) => item.id === blockId);
+      const cursorOffset = view.state.selection.$from.parentOffset;
+      const text = view.state.doc.textContent;
+      const leadingText = text.slice(0, cursorOffset);
+      const trailingText = text.slice(cursorOffset);
+      const newPosition = block.position + 1;
+
+      replaceBlock(block, block.type, leadingText);
+      await Promise.all(
+        contentBlocks
+          .slice(index + 1)
+          .map((item) => updateBlock(item.id, { position: item.position + 1 })),
+      );
+      const newBlock = await createBlock({
+        parentId: pageId,
+        type: block.type,
+        properties: { text: trailingText, pm: createDoc(block.type, trailingText).toJSON() },
+        position: newPosition,
+        workspaceId,
+      });
+      getOrSeedYBlock(pageDoc, newBlock);
+      setSlashState(null);
+      setFocusBlockId(newBlock.id);
+      requestAnimationFrame(() => {
+        rowVirtualizer.scrollToIndex(index + 1, { align: "start" });
+      });
+    },
+    [contentBlocks, createBlock, pageDoc, pageId, replaceBlock, rowVirtualizer, updateBlock, workspaceId],
+  );
+
+  const mergeWithPreviousBlock = useCallback(
+    async (blockId: string, view: EditorView) => {
+      if (!pageDoc || view.state.selection.$from.parentOffset !== 0) return false;
+
+      const index = contentBlocks.findIndex((item) => item.id === blockId);
+      if (index <= 0) return false;
+
+      const block = contentBlocks[index];
+      const previous = contentBlocks[index - 1];
+      const previousText = getBlockText(previous);
+      const currentText = view.state.doc.textContent;
+      const mergeOffset = previousText.length;
+      const mergedText = `${previousText}${currentText}`;
+      const mergedDoc = createDoc(previous.type, mergedText);
+      const previousYBlock = getOrSeedYBlock(pageDoc, previous);
+      previousYBlock.set("type", previous.type);
+      previousYBlock.set("text", mergedText);
+      previousYBlock.set("pm", mergedDoc.toJSON());
+      getBlocksMap(pageDoc).delete(block.id);
+
+      setSlashState(null);
+      await updateBlock(previous.id, {
+        properties: {
+          ...safeParseProps(previous.properties),
+          text: mergedText,
+          pm: mergedDoc.toJSON(),
+        },
+      });
+      await deleteBlock(block.id);
+
+      setFocusBlockId(previous.id);
+      requestAnimationFrame(() => {
+        rowVirtualizer.scrollToIndex(index - 1, { align: "start" });
+        const previousView = viewsRef.current.get(previous.id);
+        if (previousView) {
+          setViewDoc(previousView, mergedDoc, mergeOffset);
+        }
+      });
+      return true;
+    },
+    [contentBlocks, deleteBlock, pageDoc, rowVirtualizer, updateBlock],
+  );
+
+  const handleBlockKeyDown = useCallback(
+    (blockId: string, view: EditorView, event: KeyboardEvent) => {
+      if (slashState?.blockId === blockId) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setSlashState(null);
+          viewsRef.current.get(blockId)?.focus();
+          return true;
+        }
+        if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+          return slashMenuRef.current?.onKeyDown(event) ?? false;
+        }
+      }
+
+      if (event.key === "Backspace" && view.state.selection.empty) {
+        if (view.state.selection.$from.parentOffset === 0) {
+          event.preventDefault();
+          void mergeWithPreviousBlock(blockId, view);
+          return true;
+        }
+      }
+
+      if (event.key === "Enter") {
+        if (slashState?.blockId === blockId && !event.shiftKey) {
+          return slashMenuRef.current?.onKeyDown(event) ?? false;
+        }
+        event.preventDefault();
+        if (event.shiftKey) {
+          const hardBreak = schema.nodes.hard_break?.create();
+          if (hardBreak) {
+            view.dispatch(view.state.tr.replaceSelectionWith(hardBreak).scrollIntoView());
+          }
+          return true;
+        }
+        void splitBlock(blockId, view);
+        return true;
+      }
+
+      return false;
+    },
+    [mergeWithPreviousBlock, slashState?.blockId, splitBlock],
+  );
+
   const applySlashCommand = useCallback(
     (item: SlashCommandItem) => {
       if (!slashState || !pageDoc) return;
@@ -480,7 +629,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       if (!block) return;
 
       const view = viewsRef.current.get(block.id);
-      const nextText = view?.state.doc.textContent.replace(/^\/[^\s]*/, "") ?? "";
+      const nextText = removeSlashTrigger(view?.state.doc.textContent ?? "");
       const nextDoc = createDoc(localItem.blockType, nextText);
       const yBlock = getOrSeedYBlock(pageDoc, block);
       yBlock.set("type", localItem.blockType);
