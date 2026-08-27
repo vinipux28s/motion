@@ -683,6 +683,11 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const [slashState, setSlashState] = useState<SlashState | null>(null);
   const [formatState, setFormatState] = useState<BubbleState>(EMPTY_BUBBLE_STATE);
 
+  const setSlashMenuState = useCallback((state: SlashState | null) => {
+    slashStateRef.current = state;
+    setSlashState(state);
+  }, []);
+
   useEffect(() => {
     lockedRef.current = locked;
   }, [locked]);
@@ -777,7 +782,18 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
   const splitBlock = useCallback(async (view: EditorView, top: TopBlock) => {
     if (!workspaceId || !pageDocRef.current) return true;
-    const block = contentBlocksRef.current.find((item) => item.id === top.node.attrs.id);
+    const nodeId = top.node.attrs.id as string | null;
+    const storedBlock = contentBlocksRef.current.find((item) => item.id === nodeId);
+    const block = storedBlock ?? (nodeId ? {
+      id: nodeId,
+      parent_id: pageId,
+      type: nodeTypeToBlockType(top.node),
+      properties: JSON.stringify({ text: top.node.textContent, pm: top.node.toJSON() }),
+      position: top.index,
+      workspace_id: workspaceId,
+      created_at: "",
+      updated_at: "",
+    } satisfies Block : null);
     if (!block || top.node.type.name === "horizontal_rule") return true;
 
     const offset = textOffset(view, top);
@@ -804,12 +820,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     nextNodes.splice(top.index + 1, 0, blockToNode(newBlock, trailing));
     const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
     const inserted = topBlocks(nextDoc)[top.index + 1];
-    setSlashState(null);
+    setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(inserted, 0));
     persistNode(block.id, nextNodes[top.index]);
     syncYBlock(pageDocRef.current, newBlock.id, type, trailing, nextNodes[top.index + 1].toJSON());
     return true;
-  }, [createBlock, pageId, persistNode, updateBlock, workspaceId]);
+  }, [createBlock, pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
 
   const mergeWithPrevious = useCallback(async (view: EditorView, top: TopBlock) => {
     if (top.index <= 0 || textOffset(view, top) !== 0 || !pageDocRef.current) return false;
@@ -833,13 +849,13 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
     const nextPrevious = topBlocks(nextDoc)[previous.index];
 
-    setSlashState(null);
+    setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(nextPrevious, mergeOffset));
     persistNode(previousId, mergedNode);
     getBlocksMap(pageDocRef.current).delete(currentId);
     await deleteBlock(currentId);
     return true;
-  }, [deleteBlock, persistNode]);
+  }, [deleteBlock, persistNode, setSlashMenuState]);
 
   const deleteEmptyBlock = useCallback(async (view: EditorView, top: TopBlock) => {
     const id = top.node.attrs.id as string | null;
@@ -854,13 +870,13 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     const focusIndex = Math.min(top.index, nextNodes.length - 1);
     const focusTop = topBlocks(nextDoc)[focusIndex];
 
-    setSlashState(null);
+    setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(focusTop, 0));
     const doc = pageDocRef.current;
     if (doc) getBlocksMap(doc).delete(id);
     await deleteBlock(id);
     return true;
-  }, [deleteBlock]);
+  }, [deleteBlock, setSlashMenuState]);
 
   const applySlashCommand = useCallback((item: SlashCommandItem) => {
     const view = editorViewRef.current;
@@ -878,51 +894,27 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
     const nextTop = topBlocks(nextDoc)[top.index];
 
-    setSlashState(null);
+    setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(nextTop, nextText.length));
     persistNode(id, nextNode);
-  }, [persistNode]);
+  }, [persistNode, setSlashMenuState]);
 
   const handleKeyDown = useCallback((view: EditorView, event: KeyboardEvent): boolean => {
-    const top = topBlockAt(view.state.doc, view.state.selection.from);
-    if (!top) return false;
-
     if (slashStateRef.current) {
-      if (event.key === "Escape") {
+      if (["Escape", "ArrowUp", "ArrowDown", "Enter"].includes(event.key) && !(event.key === "Enter" && event.shiftKey)) {
         event.preventDefault();
-        setSlashState(null);
-        view.focus();
-        return true;
+        event.stopPropagation();
+        if (event.key === "Escape") {
+          setSlashMenuState(null);
+          view.focus();
+          return true;
+        }
+        return slashMenuRef.current?.onKeyDown(event) ?? true;
       }
-      if (["ArrowUp", "ArrowDown"].includes(event.key)) {
-        return slashMenuRef.current?.onKeyDown(event) ?? false;
-      }
-      if (event.key === "Enter" && !event.shiftKey) {
-        return slashMenuRef.current?.onKeyDown(event) ?? false;
-      }
-    }
-
-    if (event.key === "Backspace" && view.state.selection.empty && textOffset(view, top) === 0) {
-      event.preventDefault();
-      void mergeWithPrevious(view, top).then((merged) => {
-        if (!merged) void deleteEmptyBlock(view, top);
-      });
-      return true;
-    }
-
-    if (event.key === "Enter") {
-      event.preventDefault();
-      if (event.shiftKey) {
-        const hardBreak = stage1Schema.nodes.hard_break.create();
-        view.dispatch(view.state.tr.replaceSelectionWith(hardBreak).scrollIntoView());
-        return true;
-      }
-      void splitBlock(view, top);
-      return true;
     }
 
     return false;
-  }, [deleteEmptyBlock, mergeWithPrevious, splitBlock]);
+  }, [setSlashMenuState]);
 
   useEffect(() => {
     const host = editorHostRef.current;
@@ -939,6 +931,30 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
             "Mod-z": undo,
             "Mod-y": redo,
             "Shift-Mod-z": redo,
+          }),
+          keymap({
+            Enter: (_state, _dispatch, view) => {
+              if (!view) return false;
+              const top = topBlockAt(view.state.doc, view.state.selection.from);
+              if (!top) return false;
+              void splitBlock(view, top);
+              return true;
+            },
+            "Shift-Enter": (_state, _dispatch, view) => {
+              if (!view) return false;
+              const hardBreak = stage1Schema.nodes.hard_break.create();
+              view.dispatch(view.state.tr.replaceSelectionWith(hardBreak).scrollIntoView());
+              return true;
+            },
+            Backspace: (_state, _dispatch, view) => {
+              if (!view) return false;
+              const top = topBlockAt(view.state.doc, view.state.selection.from);
+              if (!top || !view.state.selection.empty || textOffset(view, top) !== 0) return false;
+              void mergeWithPrevious(view, top).then((merged) => {
+                if (!merged) void deleteEmptyBlock(view, top);
+              });
+              return true;
+            },
           }),
           keymap(baseKeymap),
         ],
@@ -972,17 +988,17 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         const top = topBlockAt(nextState.doc, nextState.selection.from);
         const query = top ? slashQuery(top.node.textContent) : null;
         if (query === null) {
-          setSlashState(null);
+          setSlashMenuState(null);
           return;
         }
         try {
           const rect = view.coordsAtPos(nextState.selection.from);
-          setSlashState({
+          setSlashMenuState({
             query,
             clientRect: new DOMRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top),
           });
         } catch {
-          setSlashState(null);
+          setSlashMenuState(null);
         }
       },
     });
@@ -992,7 +1008,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       editorViewRef.current = null;
       view.destroy();
     };
-  }, [handleKeyDown, pageDoc, persistDocument, persistNode, updateFormatState]);
+  }, [deleteEmptyBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, setSlashMenuState, splitBlock, updateFormatState]);
 
   useEffect(() => {
     const view = editorViewRef.current;
