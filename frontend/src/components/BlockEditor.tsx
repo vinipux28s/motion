@@ -479,6 +479,12 @@ function textOffset(view: EditorView, top: TopBlock): number {
   return Math.max(0, view.state.selection.from - top.pos - textStartOffset(top.node));
 }
 
+function selectionCoversDocument(view: EditorView): boolean {
+  const { from, to, empty } = view.state.selection;
+  if (empty) return false;
+  return from <= 1 && to >= view.state.doc.content.size - 1;
+}
+
 function setEditorDoc(view: EditorView, doc: ProseMirrorNode, position?: number): void {
   const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content);
   const nextPosition = Math.min(position ?? 1, tr.doc.content.size);
@@ -956,6 +962,28 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   }, [pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
 
   const handleKeyDown = useCallback((view: EditorView, event: KeyboardEvent): boolean => {
+    if ((event.key === "Backspace" || event.key === "Delete") && selectionCoversDocument(view)) {
+      const firstBlock = topBlocks(view.state.doc)[0];
+      const fallbackBlock = contentBlocksRef.current[0];
+      const id = firstBlock?.node.attrs.id as string | null ?? fallbackBlock?.id;
+      if (id && id !== "empty") {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const nextNode = stage1Schema.nodes.paragraph.create({ id, blockType: "paragraph" });
+        const nextDoc = stage1Schema.nodes.doc.create(null, [nextNode]);
+        const removedIds = topBlocks(view.state.doc)
+          .map((block) => block.node.attrs.id as string | null)
+          .filter((blockId): blockId is string => Boolean(blockId && blockId !== id && blockId !== "empty"));
+
+        setSlashMenuState(null);
+        setEditorDoc(view, nextDoc, 1);
+        persistNode(id, nextNode, 0);
+        removedIds.forEach((blockId) => void deleteBlock(blockId));
+        return true;
+      }
+    }
+
     if (slashStateRef.current) {
       if (["Escape", "ArrowUp", "ArrowDown", "Enter"].includes(event.key) && !(event.key === "Enter" && event.shiftKey)) {
         event.preventDefault();
@@ -977,7 +1005,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     }
 
     return false;
-  }, [applySlashCommand, setSlashMenuState]);
+  }, [applySlashCommand, deleteBlock, persistNode, setSlashMenuState]);
 
   useEffect(() => {
     const host = editorHostRef.current;
