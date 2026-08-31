@@ -433,11 +433,43 @@ function makeNode(id: string, type: Stage1BlockType, text = "", checked = false)
   });
 }
 
+function normalizeOrderedListNodes(nodes: ProseMirrorNode[]): ProseMirrorNode[] {
+  let nextOrder = 1;
+  let changed = false;
+
+  const normalized = nodes.map((node) => {
+    if (node.type.name !== "ordered_list") {
+      nextOrder = 1;
+      return node;
+    }
+
+    const order = nextOrder;
+    nextOrder += 1;
+
+    if (node.attrs.order === order) return node;
+    changed = true;
+    return node.type.create({ ...node.attrs, order }, node.content, node.marks);
+  });
+
+  return changed ? normalized : nodes;
+}
+
+function createEditorDoc(nodes: ProseMirrorNode[]): ProseMirrorNode {
+  return stage1Schema.nodes.doc.create(null, normalizeOrderedListNodes(nodes));
+}
+
+function normalizeOrderedListDoc(doc: ProseMirrorNode): ProseMirrorNode {
+  const nodes: ProseMirrorNode[] = [];
+  doc.forEach((node) => nodes.push(node));
+  const normalized = normalizeOrderedListNodes(nodes);
+  return normalized === nodes ? doc : stage1Schema.nodes.doc.create(null, normalized);
+}
+
 function pageDocFromBlocks(blocks: Block[]): ProseMirrorNode {
   const nodes = blocks.length > 0
     ? blocks.map((block) => blockToNode(block))
     : [stage1Schema.nodes.paragraph.create({ id: "empty", blockType: "paragraph" })];
-  return stage1Schema.nodes.doc.create(null, nodes);
+  return createEditorDoc(nodes);
 }
 
 function getEditorFragment(doc: Y.Doc, blocks: Block[], shouldSeed: boolean): Y.XmlFragment {
@@ -494,6 +526,13 @@ function setEditorDoc(view: EditorView, doc: ProseMirrorNode, position?: number)
   const nextPosition = Math.min(position ?? 1, tr.doc.content.size);
   view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(nextPosition))).scrollIntoView());
   requestAnimationFrame(() => view.focus());
+}
+
+function normalizeEditorListOrders(view: EditorView): void {
+  const normalized = normalizeOrderedListDoc(view.state.doc);
+  if (normalized !== view.state.doc) {
+    setEditorDoc(view, normalized, view.state.selection.from);
+  }
 }
 
 function slashQuery(text: string): string | null {
@@ -863,17 +902,18 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       ? blockToNode(block, leading)
       : item.node);
     nextNodes.splice(top.index + 1, 0, insertedNode);
-    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextDoc = createEditorDoc(nextNodes);
+    const previousTop = topBlocks(nextDoc)[top.index];
     const inserted = topBlocks(nextDoc)[top.index + 1];
     setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(inserted, 0));
-    persistNode(block.id, nextNodes[top.index], top.index);
+    persistNode(block.id, previousTop.node, top.index);
     void updateBlock(newBlock.id, {
       type,
       properties: {
         ...safeParseProps(newBlock.properties),
         text: trailing,
-        pm: insertedNode.toJSON(),
+        pm: inserted.node.toJSON(),
       },
     });
     return true;
@@ -892,7 +932,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
     const nextNode = stage1Schema.nodes.paragraph.create({ id, blockType: "paragraph" });
     const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
-    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextDoc = createEditorDoc(nextNodes);
     const nextTop = topBlocks(nextDoc)[top.index];
     const { checked: _checked, ...nextProperties } = safeParseProps(block.properties);
 
@@ -929,12 +969,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     const nextNodes = topBlocks(view.state.doc)
       .filter((item) => item.index !== top.index)
       .map((item) => item.index === previous.index ? mergedNode : item.node);
-    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextDoc = createEditorDoc(nextNodes);
     const nextPrevious = topBlocks(nextDoc)[previous.index];
 
     setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(nextPrevious, mergeOffset));
-    persistNode(previousId, mergedNode, previous.index);
+    persistNode(previousId, nextPrevious.node, previous.index);
     await deleteBlock(currentId);
     return true;
   }, [deleteBlock, persistNode, setSlashMenuState]);
@@ -948,7 +988,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     const nextNodes = topBlocks(view.state.doc)
       .filter((item) => item.index !== top.index)
       .map((item) => item.node);
-    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextDoc = createEditorDoc(nextNodes);
     const focusIndex = Math.min(top.index, nextNodes.length - 1);
     const focusTop = topBlocks(nextDoc)[focusIndex];
 
@@ -980,18 +1020,18 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     } satisfies Block;
     const nextNode = blockToNode({ ...block, type: localItem.blockType }, nextText);
     const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
-    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextDoc = createEditorDoc(nextNodes);
     const nextTop = topBlocks(nextDoc)[top.index];
 
     setSlashMenuState(null);
     setEditorDoc(view, nextDoc, textPos(nextTop, nextText.length));
-    persistNode(id, nextNode, top.index);
+    persistNode(id, nextTop.node, top.index);
     void updateBlock(id, {
       type: localItem.blockType,
       properties: {
         ...safeParseProps(block.properties),
         text: nextText,
-        pm: nextNode.toJSON(),
+        pm: nextTop.node.toJSON(),
       },
     });
   }, [pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
@@ -1006,7 +1046,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         event.stopPropagation();
 
         const nextNode = stage1Schema.nodes.paragraph.create({ id, blockType: "paragraph" });
-        const nextDoc = stage1Schema.nodes.doc.create(null, [nextNode]);
+        const nextDoc = createEditorDoc([nextNode]);
         const removedIds = topBlocks(view.state.doc)
           .map((block) => block.node.attrs.id as string | null)
           .filter((blockId): blockId is string => Boolean(blockId && blockId !== id && blockId !== "empty"));
@@ -1105,7 +1145,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         const checked = (checkbox as HTMLInputElement).checked;
         const nextNode = stage1Schema.nodes.todo.create({ id, checked }, top.node.content);
         const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
-        const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+        const nextDoc = createEditorDoc(nextNodes);
         const yDoc = pageDocRef.current;
         if (yDoc) {
           yDoc.transact(() => setEditorDoc(view, nextDoc, view.state.selection.from), "block-attribute");
@@ -1121,6 +1161,9 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         updateFormatState(view);
         if (!transaction.docChanged) return;
 
+        requestAnimationFrame(() => {
+          if (editorViewRef.current === view) normalizeEditorListOrders(view);
+        });
         persistDocument(nextState.doc);
         const top = topBlockAt(nextState.doc, nextState.selection.from);
         const query = top ? slashQuery(top.node.textContent) : null;
@@ -1141,6 +1184,9 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     });
 
     editorViewRef.current = view;
+    requestAnimationFrame(() => {
+      if (editorViewRef.current === view) normalizeEditorListOrders(view);
+    });
     return () => {
       editorViewRef.current = null;
       view.destroy();
