@@ -466,8 +466,12 @@ function topBlockAt(doc: ProseMirrorNode, position: number): TopBlock | null {
   }) ?? null;
 }
 
+function isListBlock(node: ProseMirrorNode): boolean {
+  return node.type.name === "bullet_list" || node.type.name === "ordered_list";
+}
+
 function textStartOffset(node: ProseMirrorNode): number {
-  if (node.type.name === "bullet_list" || node.type.name === "ordered_list") return 3;
+  if (isListBlock(node)) return 3;
   return 1;
 }
 
@@ -875,6 +879,37 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     return true;
   }, [createBlock, pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
 
+  const exitEmptyListBlock = useCallback(async (view: EditorView, top: TopBlock) => {
+    if (!pageDocRef.current || !isListBlock(top.node) || top.node.textContent.length > 0) {
+      return false;
+    }
+
+    const id = top.node.attrs.id as string | null;
+    if (!id || id === "empty") return false;
+
+    const block = contentBlocksRef.current.find((item) => item.id === id);
+    if (!block) return false;
+
+    const nextNode = stage1Schema.nodes.paragraph.create({ id, blockType: "paragraph" });
+    const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index ? nextNode : item.node);
+    const nextDoc = stage1Schema.nodes.doc.create(null, nextNodes);
+    const nextTop = topBlocks(nextDoc)[top.index];
+    const { checked: _checked, ...nextProperties } = safeParseProps(block.properties);
+
+    setSlashMenuState(null);
+    setEditorDoc(view, nextDoc, textPos(nextTop, 0));
+    persistNode(id, nextNode, top.index);
+    void updateBlock(id, {
+      type: "paragraph",
+      properties: {
+        ...nextProperties,
+        text: "",
+        pm: nextNode.toJSON(),
+      },
+    });
+    return true;
+  }, [persistNode, setSlashMenuState, updateBlock]);
+
   const mergeWithPrevious = useCallback(async (view: EditorView, top: TopBlock) => {
     if (top.index <= 0 || textOffset(view, top) !== 0 || !pageDocRef.current) return false;
     const currentId = top.node.attrs.id as string | null;
@@ -1044,8 +1079,11 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               if (!view) return false;
               const top = topBlockAt(view.state.doc, view.state.selection.from);
               if (!top || !view.state.selection.empty || textOffset(view, top) !== 0) return false;
-              void mergeWithPrevious(view, top).then((merged) => {
-                if (!merged) void deleteEmptyBlock(view, top);
+              void exitEmptyListBlock(view, top).then((exited) => {
+                if (exited) return;
+                void mergeWithPrevious(view, top).then((merged) => {
+                  if (!merged) void deleteEmptyBlock(view, top);
+                });
               });
               return true;
             },
@@ -1107,7 +1145,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       editorViewRef.current = null;
       view.destroy();
     };
-  }, [deleteEmptyBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState]);
+  }, [deleteEmptyBlock, exitEmptyListBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState]);
 
   useEffect(() => {
     const view = editorViewRef.current;
