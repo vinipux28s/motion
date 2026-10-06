@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { createRequire } from 'node:module';
 
 async function selectText(page: Page, start: number, end = start) {
   await page.locator('.ProseMirror').evaluate((editor, { start, end }) => {
@@ -127,4 +128,104 @@ test('rapid Enter, selection replacement, and Shift Enter keep text and focus in
   await expect(editor.locator('br:not(.ProseMirror-trailingBreak)')).toHaveCount(1);
   await expect.poll(() => page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.parent_id === 'test-page').sort((a: any, b: any) => a.position - b.position).map((b: any) => JSON.parse(b.properties).text))).toEqual(['Hello', '', 'Tailline']);
   await expect(editor).toBeFocused();
+});
+
+test('gutter handles track focus and hover; the footer stays on the canvas', async ({ page }, testInfo) => {
+  await openEditor(page);
+  const editor = page.locator('.ProseMirror');
+  const title = page.getByRole('textbox', { name: 'Page title' });
+  const first = editor.locator(':scope > p').first();
+  await title.press('Enter');
+  await expect(first).toHaveClass(/motion-editor-block-active/);
+  await expect(first.locator('.motion-block-grip')).toHaveCSS('opacity', '0.7');
+  await expect(first.locator('svg circle')).toHaveCount(6);
+  await selectText(page, 11);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Tail');
+  const second = editor.locator(':scope > p').last();
+  await expect(second).toHaveClass(/motion-editor-block-active/);
+  await title.focus();
+  await expect(second.locator('.motion-block-grip')).toHaveCSS('opacity', '0');
+  await first.hover();
+  await expect(first.locator('.motion-block-grip')).toHaveCSS('opacity', '0.7');
+  await expect(second.locator('.motion-block-grip')).toHaveCSS('opacity', '0');
+  await expect(page.getByRole('status')).toHaveText('Offline (Local SQLite)');
+  const footer = await page.getByRole('status').boundingBox();
+  const canvas = await page.locator('main').boundingBox();
+  expect(footer!.x + footer!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width);
+  expect(footer!.y + footer!.height).toBeLessThanOrEqual(canvas!.y + canvas!.height);
+  await first.locator('.motion-block-grip').dragTo(second, { targetPosition: { x: 40, y: 28 } });
+  await expect(editor.locator(':scope > p')).toHaveText(['Tail', 'Hello world']);
+  await page.screenshot({ path: testInfo.outputPath('editor-polish.png') });
+});
+
+test('divider grip sits in the gutter and locked pages keep editing controls inactive', async ({ page }) => {
+  await openEditor(page, 'divider', '');
+  const divider = page.locator('.ProseMirror > hr');
+  await divider.hover();
+  const grip = page.locator('.motion-block-grip-leaf');
+  await expect(grip).toHaveCSS('opacity', '0.7');
+  const gripBox = await grip.boundingBox();
+  const blockBox = await divider.boundingBox();
+  expect(gripBox!.x + gripBox!.width).toBeLessThan(blockBox!.x);
+  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Page title' })).toHaveAttribute('readonly', '');
+  await expect(page.locator('.ProseMirror')).toHaveAttribute('contenteditable', 'false');
+});
+
+test('footer follows real Hocuspocus acknowledgements, offline edits, and reconnection', async ({ page }) => {
+  // Uses the repo's existing relay dependency, with memory-only documents and an ephemeral port.
+  const requireRelay = createRequire(new URL('../../backend-sync/package.json', import.meta.url));
+  const { Server } = requireRelay('@hocuspocus/server');
+  let releaseUpdates: (() => void) | undefined;
+  let updatesPaused = false;
+  const updatesGate = new Promise<void>(resolve => { releaseUpdates = resolve; });
+  const sockets: { destroy(): void }[] = [];
+  const server = new Server({
+    port: 0, address: '127.0.0.1', quiet: true,
+    onUpgrade: async ({ socket }: { socket: { destroy(): void } }) => { sockets.push(socket); },
+    onLoadDocument: () => new Promise(resolve => setTimeout(resolve, 300)),
+    beforeHandleMessage: async () => {
+      if (updatesPaused) await updatesGate;
+    },
+  });
+  await server.listen();
+  try {
+    await openEditor(page);
+    await page.evaluate(async (url) => {
+      const { useUIStore } = await import('/src/stores/ui-store.ts');
+      useUIStore.getState().setRemoteSyncUrl(url);
+      useUIStore.getState().setRemoteSyncEnabled(true);
+    }, server.webSocketURL);
+    const footer = page.locator('.motion-editor-sync-status');
+    await expect(footer).toHaveText('Syncing...');
+    await expect(footer).toHaveText('Synced');
+    updatesPaused = true;
+    await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+    await page.keyboard.type('Local edit');
+    await expect(footer).toHaveText('Syncing...');
+    await expect.poll(() => !!releaseUpdates).toBe(true);
+    updatesPaused = false;
+    releaseUpdates?.();
+    await expect(footer).toHaveText('Synced');
+    // A disconnected page must report offline even with its workspace tree still connected.
+    await page.context().setOffline(true);
+    sockets.at(-1)!.destroy();
+    await expect(footer).toHaveText('Offline (Local SQLite)');
+    await page.keyboard.type(' offline');
+    await expect(page.locator('.ProseMirror')).toContainText('Local edit offline');
+    await page.context().setOffline(false);
+    await expect(footer).toHaveText('Synced', { timeout: 15_000 });
+    await expect.poll(() => server.hocuspocus.documents.get('test-page')?.getXmlFragment('prosemirror').toString()).toContain('Local edit offline');
+    await page.evaluate(async () => {
+      const { useUIStore } = await import('/src/stores/ui-store.ts');
+      useUIStore.getState().setRemoteSyncEnabled(false);
+    });
+    await expect(footer).toHaveText('Offline (Local SQLite)');
+  } finally {
+    updatesPaused = false;
+    releaseUpdates?.();
+    await page.close();
+    await server.destroy();
+  }
 });

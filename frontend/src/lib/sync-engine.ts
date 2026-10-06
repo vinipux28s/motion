@@ -16,6 +16,7 @@ import * as bridge from './tauri-bridge';
 // ── Types ───────────────────────────────────────────────────────
 
 export type SyncStatus = 'local' | 'offline' | 'connecting' | 'online' | 'error';
+export type PageSyncStatus = 'synced' | 'syncing' | 'offline' | 'error';
 
 type StatusListener = (status: SyncStatus) => void;
 type RemoteSyncedListener = () => void;
@@ -28,6 +29,8 @@ interface RemoteProviderEntry {
   provider: HocuspocusProvider;
   refs: number;
   synced: boolean;
+  status: SyncStatus;
+  unsyncedChanges: number;
   syncedCallbacks: Set<RemoteSyncedListener>;
 }
 
@@ -42,6 +45,7 @@ const workspaceDocs = new Map<string, Y.Doc>();
 /** Global connectivity status */
 let currentStatus: SyncStatus = 'local';
 const statusListeners = new Set<StatusListener>();
+const roomStatusListeners = new Map<string, Set<() => void>>();
 
 /** Whether a remote server URL has been configured */
 let remoteEnabled = false;
@@ -66,6 +70,41 @@ function setStatus(status: SyncStatus): void {
   console.log(`[Sync] Status: ${currentStatus} → ${status}`);
   currentStatus = status;
   statusListeners.forEach((fn) => fn(status));
+}
+
+function roomSyncStatus(roomName: string): PageSyncStatus {
+  const entry = providers.get(roomName);
+  if (!entry || entry.status === 'local' || entry.status === 'offline') return 'offline';
+  if (entry.status === 'error') return 'error';
+  return entry.status === 'online' && entry.synced && entry.unsyncedChanges === 0 ? 'synced' : 'syncing';
+}
+
+/** Include the workspace tree because it carries this page's title and metadata. */
+export function getPageSyncStatus(pageId: string, workspaceId: string): PageSyncStatus {
+  const statuses = [roomSyncStatus(pageId)];
+  const treeRoom = workspaceTreeRoomName(workspaceId);
+  if (providers.has(treeRoom)) statuses.push(roomSyncStatus(treeRoom));
+  if (statuses.includes('error')) return 'error';
+  if (statuses.includes('offline')) return 'offline';
+  return statuses.includes('syncing') ? 'syncing' : 'synced';
+}
+
+export function onPageSyncStatusChange(pageId: string, workspaceId: string, listener: () => void): () => void {
+  const rooms = [pageId, workspaceTreeRoomName(workspaceId)];
+  rooms.forEach((room) => {
+    const listeners = roomStatusListeners.get(room) ?? new Set();
+    listeners.add(listener);
+    roomStatusListeners.set(room, listeners);
+  });
+  return () => rooms.forEach((room) => {
+    const listeners = roomStatusListeners.get(room);
+    listeners?.delete(listener);
+    if (listeners?.size === 0) roomStatusListeners.delete(room);
+  });
+}
+
+function notifyRoomStatus(roomName: string): void {
+  roomStatusListeners.get(roomName)?.forEach((listener) => listener());
 }
 
 // ── Document Lifecycle ──────────────────────────────────────────
@@ -176,6 +215,8 @@ function connectDocToRemote(
     provider: null as unknown as HocuspocusProvider,
     refs: 1,
     synced: false,
+    status: 'connecting',
+    unsyncedChanges: 0,
     syncedCallbacks,
   };
 
@@ -187,32 +228,50 @@ function connectDocToRemote(
     onStatus: ({ status }) => {
       switch (status) {
         case WebSocketStatus.Connected:
+          entry.status = 'online';
           setStatus('online');
           break;
         case WebSocketStatus.Connecting:
+          // Keep the offline state visible while retrying a lost connection.
+          if (entry.status !== 'offline' && entry.status !== 'error') entry.status = 'connecting';
+          entry.synced = false;
           setStatus('connecting');
           break;
         case WebSocketStatus.Disconnected:
+          entry.status = 'offline';
+          entry.synced = false;
           setStatus('offline');
           break;
       }
+      notifyRoomStatus(roomName);
     },
     onAuthenticationFailed: ({ reason }) => {
       console.error(`[Sync] Hocuspocus authentication failed for ${roomName}:`, reason);
+      entry.status = 'error';
       setStatus('error');
+      notifyRoomStatus(roomName);
     },
     onClose: ({ event }) => {
       console.warn(`[Sync] Hocuspocus room "${roomName}" closed: ${event.code} ${event.reason}`);
+      if (entry.status !== 'error') entry.status = 'offline';
+      entry.synced = false;
+      notifyRoomStatus(roomName);
     },
     onSynced: ({ state }) => {
+      entry.synced = state;
+      notifyRoomStatus(roomName);
       if (!state) return;
-      entry.synced = true;
       entry.syncedCallbacks.forEach((callback) => callback());
+    },
+    onUnsyncedChanges: ({ number }) => {
+      entry.unsyncedChanges = number;
+      notifyRoomStatus(roomName);
     },
   });
   entry.provider = provider;
 
   providers.set(roomName, entry);
+  notifyRoomStatus(roomName);
 
   return () => {
     if (options.onSynced) entry.syncedCallbacks.delete(options.onSynced);
@@ -230,6 +289,7 @@ export function disconnectFromRemote(pageId: string): void {
 
   entry.provider.destroy();
   providers.delete(pageId);
+  notifyRoomStatus(pageId);
 
   // Update status based on remaining providers
   if (providers.size === 0) {
@@ -426,6 +486,7 @@ export async function destroyAll(): Promise<void> {
   // Disconnect providers
   providers.forEach(({ provider }) => provider.destroy());
   providers.clear();
+  roomStatusListeners.forEach((listeners) => listeners.forEach((listener) => listener()));
 
   // Remove update handlers and destroy docs
   docs.forEach((doc, pageId) => {

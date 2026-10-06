@@ -12,6 +12,8 @@ import { ArrowLeft, ArrowRight, ChevronRight, FileText } from "lucide-react";
 
 import { SlashMenu, type SlashMenuRef } from "./SlashMenu";
 import { PageHeader } from "./PageHeader";
+import { EditorSyncStatus } from "./EditorSyncStatus";
+import { blockInteractions } from "@/lib/editor-block-interactions";
 import { Button } from "@/components/ui/button";
 import { useBlockStore } from "@/stores/block-store";
 import { useUIStore } from "@/stores/ui-store";
@@ -1076,6 +1078,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         plugins: [
           ySyncPlugin(yXmlFragment, { mapping }),
           yUndoPlugin(),
+          blockInteractions,
           keymap({
             "Mod-b": toggleMark(stage1Schema.marks.strong),
             "Mod-i": toggleMark(stage1Schema.marks.em),
@@ -1260,7 +1263,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const slashItems = slashState ? filterSlashItems(LOCAL_SLASH_ITEMS, slashState.query) : [];
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="relative flex h-full flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-1 border-b border-[var(--color-border)]/50 px-6 py-2 text-xs text-[var(--color-text-muted)]">
         <div className="mr-1 flex items-center gap-0.5">
           <button
@@ -1371,6 +1374,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           <div ref={editorHostRef} />
         </div>
       </div>
+
+      <EditorSyncStatus pageId={pageId} workspaceId={workspaceId} enabled={remoteSyncEnabled} />
 
       {slashState && (
         <SlashMenu

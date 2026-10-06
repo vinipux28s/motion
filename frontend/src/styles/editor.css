@@ -274,6 +274,97 @@
   outline: none;
 }
 
+.motion-unified-editor .ProseMirror {
+  position: relative;
+}
+
+.motion-editor-block {
+  position: relative;
+  border-radius: 4px;
+  transition: box-shadow 120ms ease;
+}
+
+.ProseMirror-focused > .motion-editor-block-active {
+  box-shadow: -3px 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent);
+}
+
+.motion-block-grip {
+  position: absolute;
+  left: -32px;
+  top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  opacity: 0;
+  cursor: grab;
+  user-select: none;
+  transition: opacity 120ms ease, background 120ms ease;
+}
+
+.motion-editor-block:hover .motion-block-grip,
+.ProseMirror-focused > .motion-editor-block-active .motion-block-grip,
+.motion-block-grip:hover,
+.motion-block-grip-leaf:has(+ .motion-editor-block:hover),
+.ProseMirror-focused > .motion-block-grip-leaf:has(+ .motion-editor-block-active) {
+  opacity: 0.7;
+}
+
+.motion-block-grip:hover {
+  background: var(--color-bg-secondary);
+  opacity: 1;
+}
+
+.motion-block-grip:active {
+  cursor: grabbing;
+}
+
+.motion-unified-editor .ProseMirror > .motion-block-grip-leaf {
+  position: relative;
+  float: left;
+  left: 0;
+  margin-left: -32px;
+  margin-bottom: -24px;
+}
+
+.motion-editor-sync-status {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.motion-editor-sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+  transition: background 150ms ease;
+}
+
+[data-sync-status="synced"] .motion-editor-sync-dot { background: #22c55e; }
+[data-sync-status="syncing"] .motion-editor-sync-dot { background: #f59e0b; }
+[data-sync-status="error"] .motion-editor-sync-dot { background: #ef4444; }
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-editor-block, .motion-block-grip, .motion-editor-sync-dot { transition: none; }
+}
+
 .motion-format-toolbar {
   position: fixed;
   z-index: 10000;
