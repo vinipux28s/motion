@@ -720,6 +720,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const pageProps = page ? safeParseProps(page.properties) : {};
   const pageHistory = usePageHistory();
   const editorHostRef = useRef<HTMLDivElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const editorViewRef = useRef<EditorView | null>(null);
   const slashMenuRef = useRef<SlashMenuRef>(null);
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -802,16 +803,20 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
   useEffect(() => {
     if (!workspaceId) return;
+    let cancelled = false;
     void loadChildren(workspaceId, pageId).then(async (children) => {
+      if (cancelled) return;
       const editableBlocks = children.filter((child) => child.type !== "page");
       if (editableBlocks.length > 0) return;
       await createBlock({
         parentId: pageId,
         type: "paragraph",
         properties: { text: stripHtml(String(pageProps.content ?? EMPTY_PARAGRAPH)) },
+        position: 0,
         workspaceId,
       });
     });
+    return () => { cancelled = true; };
   }, [createBlock, loadChildren, pageId, pageProps.content, workspaceId]);
 
   const contentBlocks = useMemo(
@@ -1119,6 +1124,14 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               if (!view) return false;
               const top = topBlockAt(view.state.doc, view.state.selection.from);
               if (!top || !view.state.selection.empty || textOffset(view, top) !== 0) return false;
+              if (top.index === 0) {
+                const titleInput = titleInputRef.current;
+                if (!titleInput) return false;
+                setSlashMenuState(null);
+                titleInput.focus();
+                titleInput.setSelectionRange(titleInput.value.length, titleInput.value.length);
+                return true;
+              }
               void exitEmptyListBlock(view, top).then((exited) => {
                 if (exited) return;
                 void mergeWithPrevious(view, top).then((merged) => {
@@ -1199,7 +1212,13 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     const onlyEmptyPlaceholder = view.state.doc.childCount === 1
       && view.state.doc.firstChild?.attrs.id === "empty";
     if (onlyEmptyPlaceholder) {
-      setEditorDoc(view, pageDocFromBlocks(contentBlocks), 1);
+      const placeholder = view.state.doc.firstChild!;
+      const nextDoc = placeholder.content.size > 0
+        ? createEditorDoc([placeholder.type.create({ ...placeholder.attrs, id: contentBlocks[0].id }, placeholder.content)])
+        : pageDocFromBlocks(contentBlocks);
+      const position = view.state.selection.from;
+      const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content);
+      view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(Math.min(position, tr.doc.content.size)))));
     }
   }, [contentBlocks]);
 
@@ -1346,9 +1365,24 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         )}
       >
         <input
+          ref={titleInputRef}
           type="text"
           value={title}
           onChange={handleTitleChange}
+          aria-label="Page title"
+          readOnly={locked}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || locked) return;
+            const input = event.currentTarget;
+            const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+            if (event.key !== "Enter" && !(event.key === "ArrowDown" && atEnd)) return;
+            event.preventDefault();
+            const view = editorViewRef.current;
+            if (!view) return;
+            setSlashMenuState(null);
+            view.dispatch(view.state.tr.setSelection(Selection.atStart(view.state.doc)).scrollIntoView());
+            view.focus();
+          }}
           className="w-full border-none bg-transparent text-[2.2rem] font-bold leading-tight text-[var(--color-text)] outline-none caret-[var(--color-accent)] placeholder:text-[var(--color-text-muted)]"
           placeholder="Untitled"
           spellCheck={false}
