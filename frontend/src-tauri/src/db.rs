@@ -269,13 +269,19 @@ pub async fn get_block(
 
 pub async fn create_block(
     conn: &DatabaseConnection,
+    id: Option<&str>,
     parent_id: Option<&str>,
     block_type: &str,
     properties: &str,
     position: i32,
     workspace_id: &str,
 ) -> Result<BlockRow, sea_orm::DbErr> {
-    let id = Uuid::new_v4().to_string();
+    let id = match id {
+        Some(id) => Uuid::parse_str(id)
+            .map_err(|err| sea_orm::DbErr::Custom(format!("Invalid block id: {err}")))?,
+        None => Uuid::new_v4(),
+    }
+    .to_string();
     let now = now_str();
 
     block::ActiveModel {
@@ -522,4 +528,27 @@ pub async fn get_yjs_state(
 ) -> Result<Option<Vec<u8>>, sea_orm::DbErr> {
     let row = block::Entity::find_by_id(block_id).one(conn).await?;
     Ok(row.and_then(|r| r.yjs_state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn block_creation_preserves_client_ids_and_supports_legacy_callers() {
+        let conn = Database::connect("sqlite::memory:").await.unwrap();
+        run_migrations(&conn).await.unwrap();
+        let workspace = create_workspace(&conn, "Editor test").await.unwrap();
+        let id = Uuid::new_v4().to_string();
+        let block = create_block(&conn, Some(&id), None, "paragraph", "{}", 0, &workspace.id)
+            .await.unwrap();
+        assert_eq!(block.id, id);
+        assert_eq!(get_block(&conn, &id).await.unwrap().unwrap().id, id);
+        assert!(create_block(&conn, Some("invalid"), None, "paragraph", "{}", 1, &workspace.id).await.is_err());
+        assert!(create_block(&conn, Some(&id), None, "paragraph", "{}", 1, &workspace.id).await.is_err());
+        let legacy = create_block(&conn, None, None, "paragraph", "{}", 1, &workspace.id)
+            .await.unwrap();
+        assert!(Uuid::parse_str(&legacy.id).is_ok());
+        assert_ne!(legacy.id, id);
+    }
 }

@@ -1,5 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 
+async function selectText(page: Page, start: number, end = start) {
+  await page.locator('.ProseMirror').evaluate((editor, { start, end }) => {
+    const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, end);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  }, { start, end });
+}
+
 // Exercise the real React/ProseMirror/Yjs editor with an isolated Tauri IPC store.
 async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', empty = false) {
   await page.addInitScript(({ type, text, empty }) => {
@@ -25,7 +38,7 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
         if (command === 'create_block') {
           // Deliberately slow IPC: focus and subsequent typing must remain immediate.
           await new Promise(resolve => setTimeout(resolve, 250));
-          const block = { ...base, id: crypto.randomUUID(), parent_id: args.parentId, type: args.blockType, properties: args.properties, position: args.position };
+          const block = { ...base, id: args.id ?? crypto.randomUUID(), parent_id: args.parentId, type: args.blockType, properties: args.properties, position: args.position };
           blocks.set(block.id, block);
           return block;
         }
@@ -77,4 +90,41 @@ test('an empty page gets a paragraph at index zero without delayed focus stealin
   await expect(title).toBeFocused();
   await expect.poll(() => page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.parent_id === 'test-page').map((b: any) => [b.type, b.position]))).toEqual([['paragraph', 0]]);
   await expect(title).toBeFocused();
+});
+
+for (const type of ['paragraph', 'heading_1', 'heading_2', 'heading_3', 'bulleted_list', 'numbered_list']) {
+  test(`${type} Enter splits immediately into a paragraph and preserves rich text`, async ({ page }) => {
+    await openEditor(page, type);
+    const editor = page.locator('.ProseMirror');
+    await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+b');
+    await selectText(page, 5);
+    await page.keyboard.press('Enter');
+    // Typing cannot wait for the delayed create_block call or lose its caret.
+    await page.keyboard.type('X');
+    await expect(editor.locator(':scope > *')).toHaveCount(2);
+    await expect(editor.locator(':scope > *').nth(0)).toHaveText('Hello');
+    await expect(editor.locator(':scope > p').last()).toHaveText('X world');
+    await expect(editor.locator(':scope > p').last().locator('strong')).toContainText(' world');
+    await expect.poll(() => page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.parent_id === 'test-page').sort((a: any, b: any) => a.position - b.position).map((b: any) => [b.type, JSON.parse(b.properties).text]))).toEqual([[type, 'Hello'], ['paragraph', 'X world']]);
+    await expect(editor).toBeFocused();
+  });
+}
+
+test('rapid Enter, selection replacement, and Shift Enter keep text and focus intact', async ({ page }) => {
+  await openEditor(page);
+  const editor = page.locator('.ProseMirror');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await selectText(page, 5, 11);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Tail');
+  await expect(editor.locator(':scope > p')).toHaveText(['Hello', '', 'Tail']);
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('line');
+  await expect(editor.locator(':scope > p')).toHaveCount(3);
+  await expect(editor.locator('br:not(.ProseMirror-trailingBreak)')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.parent_id === 'test-page').sort((a: any, b: any) => a.position - b.position).map((b: any) => JSON.parse(b.properties).text))).toEqual(['Hello', '', 'Tailline']);
+  await expect(editor).toBeFocused();
 });

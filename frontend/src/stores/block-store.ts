@@ -43,6 +43,7 @@ interface BlockState {
 
   /** Create a new block */
   createBlock: (params: {
+    id?: string;
     parentId?: string | null;
     type: BlockType;
     properties?: BlockProperties;
@@ -175,6 +176,7 @@ export const useBlockStore = create<BlockState>((set, get) => ({
     const properties = JSON.stringify(params.properties ?? { text: '' });
 
     const block = await bridge.createBlock({
+      id: params.id,
       parentId: params.parentId,
       blockType: params.type,
       properties,

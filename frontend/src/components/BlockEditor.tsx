@@ -420,19 +420,6 @@ function blockToNode(block: Block, text = getBlockText(block)): ProseMirrorNode 
   }
 }
 
-function makeNode(id: string, type: Stage1BlockType, text = "", checked = false): ProseMirrorNode {
-  return blockToNode({
-    id,
-    parent_id: null,
-    type,
-    properties: JSON.stringify({ text, checked }),
-    position: 0,
-    workspace_id: "",
-    created_at: "",
-    updated_at: "",
-  });
-}
-
 function normalizeOrderedListNodes(nodes: ProseMirrorNode[]): ProseMirrorNode[] {
   let nextOrder = 1;
   let changed = false;
@@ -867,62 +854,52 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     requestAnimationFrame(() => setFormatState(bubbleState(view)));
   }, []);
 
-  const splitBlock = useCallback(async (view: EditorView, top: TopBlock) => {
-    if (!workspaceId || !pageDocRef.current) return true;
-    const nodeId = top.node.attrs.id as string | null;
-    const storedBlock = contentBlocksRef.current.find((item) => item.id === nodeId);
-    const block = storedBlock ?? (nodeId ? {
-      id: nodeId,
-      parent_id: pageId,
-      type: nodeTypeToBlockType(top.node),
-      properties: JSON.stringify({ text: top.node.textContent, pm: top.node.toJSON() }),
-      position: top.index,
-      workspace_id: workspaceId,
-      created_at: "",
-      updated_at: "",
-    } satisfies Block : null);
-    if (!block || top.node.type.name === "horizontal_rule") return true;
+  const splitBlock = useCallback((view: EditorView) => {
+    if (!workspaceId || !pageDocRef.current || !view.editable) return false;
+    const tr = view.state.tr.deleteSelection();
+    const top = topBlockAt(tr.doc, tr.selection.from);
+    if (!top || !tr.selection.$from.parent.isTextblock) return false;
 
-    const offset = textOffset(view, top);
-    const leading = top.node.textContent.slice(0, offset);
-    const trailing = top.node.textContent.slice(offset);
-    const type = nodeTypeToBlockType(top.node);
-
-    await Promise.all(
-      contentBlocksRef.current
-        .slice(top.index + 1)
-        .map((item) => updateBlock(item.id, { position: item.position + 1 })),
-    );
-    const provisionalPm = makeNode("pending", type, trailing).toJSON();
-    const newBlock = await createBlock({
-      parentId: pageId,
-      type,
-      properties: { text: trailing, pm: provisionalPm },
-      position: block.position + 1,
-      workspaceId,
+    const offset = tr.selection.from - top.pos - 1;
+    const leading = top.node.cut(0, offset);
+    const trailing: ProseMirrorNode[] = [];
+    // Keep inline nodes (and their marks), including inside list wrappers.
+    top.node.cut(offset).descendants((node) => {
+      if (node.isInline) {
+        trailing.push(node);
+        return false;
+      }
+      if (node.isTextblock && trailing.length > 0) trailing.push(stage1Schema.nodes.hard_break.create());
+      return true;
     });
-
-    const insertedNode = blockToNode(newBlock, trailing);
-    const nextNodes = topBlocks(view.state.doc).map((item) => item.index === top.index
-      ? blockToNode(block, leading)
-      : item.node);
-    nextNodes.splice(top.index + 1, 0, insertedNode);
-    const nextDoc = createEditorDoc(nextNodes);
-    const previousTop = topBlocks(nextDoc)[top.index];
-    const inserted = topBlocks(nextDoc)[top.index + 1];
+    const id = crypto.randomUUID();
+    const paragraph = stage1Schema.nodes.paragraph.create({ id, blockType: "paragraph" }, trailing);
+    tr.replaceWith(top.pos, top.pos + top.node.nodeSize, [leading, paragraph]);
+    const cursor = top.pos + leading.nodeSize + 1;
+    tr.setSelection(Selection.near(tr.doc.resolve(cursor))).scrollIntoView();
     setSlashMenuState(null);
-    setEditorDoc(view, nextDoc, textPos(inserted, 0));
-    persistNode(block.id, previousTop.node, top.index);
-    void updateBlock(newBlock.id, {
-      type,
-      properties: {
-        ...safeParseProps(newBlock.properties),
-        text: trailing,
-        pm: inserted.node.toJSON(),
-      },
-    });
+    view.dispatch(tr);
+    view.focus();
+
+    const yDoc = pageDocRef.current;
+    void createBlock({
+      id,
+      parentId: pageId,
+      type: "paragraph",
+      properties: { text: paragraph.textContent, pm: paragraph.toJSON() },
+      position: top.index + 1,
+      workspaceId,
+    }).then(async () => {
+      // Read the latest CRDT state; typing or navigation may have happened during IPC.
+      const doc = initProseMirrorDoc(getXmlFragment(yDoc), stage1Schema).doc;
+      if (!topBlocks(doc).some((item) => item.node.attrs.id === id)) {
+        await deleteBlock(id);
+        return;
+      }
+      persistDocument(doc);
+    }).catch((error) => console.error("[Editor] Failed to persist split block:", error));
     return true;
-  }, [createBlock, pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
+  }, [createBlock, deleteBlock, pageId, persistDocument, setSlashMenuState, workspaceId]);
 
   const exitEmptyListBlock = useCallback(async (view: EditorView, top: TopBlock) => {
     if (!pageDocRef.current || !isListBlock(top.node) || top.node.textContent.length > 0) {
@@ -1109,10 +1086,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           keymap({
             Enter: (_state, _dispatch, view) => {
               if (!view) return false;
-              const top = topBlockAt(view.state.doc, view.state.selection.from);
-              if (!top) return false;
-              void splitBlock(view, top);
-              return true;
+              return splitBlock(view);
             },
             "Shift-Enter": (_state, _dispatch, view) => {
               if (!view) return false;
@@ -1209,9 +1183,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   useEffect(() => {
     const view = editorViewRef.current;
     if (!view || contentBlocks.length === 0) return;
-    const onlyEmptyPlaceholder = view.state.doc.childCount === 1
-      && view.state.doc.firstChild?.attrs.id === "empty";
-    if (onlyEmptyPlaceholder) {
+    const hasPlaceholder = view.state.doc.firstChild?.attrs.id === "empty";
+    if (hasPlaceholder && view.state.doc.childCount > 1) {
+      view.dispatch(view.state.tr.setNodeMarkup(0, undefined, {
+        ...view.state.doc.firstChild!.attrs, id: contentBlocks[0].id,
+      }));
+    } else if (hasPlaceholder) {
       const placeholder = view.state.doc.firstChild!;
       const nextDoc = placeholder.content.size > 0
         ? createEditorDoc([placeholder.type.create({ ...placeholder.attrs, id: contentBlocks[0].id }, placeholder.content)])
