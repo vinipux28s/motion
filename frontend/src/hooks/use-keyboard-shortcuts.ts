@@ -74,11 +74,14 @@ export function useKeyboardShortcuts() {
     };
 
     const handler = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph')) return;
       const target = e.target as HTMLElement;
       const isInputFocused =
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
         target.isContentEditable;
+      // A saved global shortcut must never consume ordinary typing.
+      if (isInputFocused && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) return;
 
       for (const shortcut of shortcuts) {
         if (matchesBinding(e, shortcut.binding)) {

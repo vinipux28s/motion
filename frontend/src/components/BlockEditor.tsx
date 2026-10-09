@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { createPortal } from "react-dom";
-import { EditorState, Selection } from "@tiptap/pm/state";
+import { EditorState, Selection, type Transaction } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { Schema, type MarkType, type Node as ProseMirrorNode, type NodeSpec } from "@tiptap/pm/model";
-import { baseKeymap, toggleMark } from "@tiptap/pm/commands";
+import { baseKeymap, toggleMark, newlineInCode } from "@tiptap/pm/commands";
+import { splitListItemKeepMarks, liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 import { keymap } from "@tiptap/pm/keymap";
 import { schema as basicSchema } from "@tiptap/pm/schema-basic";
 import * as Y from "yjs";
@@ -433,7 +434,7 @@ function normalizeOrderedListNodes(nodes: ProseMirrorNode[]): ProseMirrorNode[] 
     }
 
     const order = nextOrder;
-    nextOrder += 1;
+    nextOrder += node.childCount;
 
     if (node.attrs.order === order) return node;
     changed = true;
@@ -856,6 +857,45 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     requestAnimationFrame(() => setFormatState(bubbleState(view)));
   }, []);
 
+  const commitBlockTransaction = useCallback((view: EditorView, tr: Transaction) => {
+    const yDoc = pageDocRef.current;
+    if (!yDoc || !workspaceId) return;
+    const previousIds = new Set(topBlocks(view.state.doc).map(item => item.node.attrs.id));
+    const ids = new Set<string>();
+    const created: TopBlock[] = [];
+    tr.doc.forEach((node, pos, index) => {
+      let id = node.attrs.id as string | null;
+      if (!id || ids.has(id)) {
+        id = crypto.randomUUID();
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, id });
+        node = tr.doc.nodeAt(pos)!;
+      }
+      ids.add(id);
+      if (!previousIds.has(id)) created.push({ node, pos, index });
+    });
+    setSlashMenuState(null);
+    view.dispatch(tr.scrollIntoView());
+    view.focus();
+    created.forEach(({ node, index }) => {
+      const id = node.attrs.id as string;
+      void createBlock({
+        id, parentId: pageId, type: nodeTypeToBlockType(node),
+        properties: { text: node.textContent, pm: node.toJSON() },
+        position: index, workspaceId,
+      }).then(async () => {
+        const doc = initProseMirrorDoc(getXmlFragment(yDoc), stage1Schema).doc;
+        if (!topBlocks(doc).some(item => item.node.attrs.id === id)) {
+          await deleteBlock(id);
+          return;
+        }
+        persistDocument(doc);
+      }).catch(error => console.error("[Editor] Failed to persist new block:", error));
+    });
+    previousIds.forEach(id => {
+      if (id && id !== "empty" && !ids.has(id)) void deleteBlock(id);
+    });
+  }, [createBlock, deleteBlock, pageId, persistDocument, setSlashMenuState, workspaceId]);
+
   const splitBlock = useCallback((view: EditorView) => {
     if (!workspaceId || !pageDocRef.current || !view.editable) return false;
     const tr = view.state.tr.deleteSelection();
@@ -875,33 +915,16 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       return true;
     });
     const id = crypto.randomUUID();
-    const paragraph = stage1Schema.nodes.paragraph.create({ id, blockType: "paragraph" }, trailing);
+    const paragraph = top.node.type.name === "todo"
+      ? stage1Schema.nodes.todo.create({ id, checked: false }, trailing)
+      : stage1Schema.nodes.paragraph.create({ id, blockType: "paragraph" }, trailing);
     tr.replaceWith(top.pos, top.pos + top.node.nodeSize, [leading, paragraph]);
     const cursor = top.pos + leading.nodeSize + 1;
     tr.setSelection(Selection.near(tr.doc.resolve(cursor))).scrollIntoView();
-    setSlashMenuState(null);
-    view.dispatch(tr);
-    view.focus();
+    commitBlockTransaction(view, tr);
 
-    const yDoc = pageDocRef.current;
-    void createBlock({
-      id,
-      parentId: pageId,
-      type: "paragraph",
-      properties: { text: paragraph.textContent, pm: paragraph.toJSON() },
-      position: top.index + 1,
-      workspaceId,
-    }).then(async () => {
-      // Read the latest CRDT state; typing or navigation may have happened during IPC.
-      const doc = initProseMirrorDoc(getXmlFragment(yDoc), stage1Schema).doc;
-      if (!topBlocks(doc).some((item) => item.node.attrs.id === id)) {
-        await deleteBlock(id);
-        return;
-      }
-      persistDocument(doc);
-    }).catch((error) => console.error("[Editor] Failed to persist split block:", error));
     return true;
-  }, [createBlock, deleteBlock, pageId, persistDocument, setSlashMenuState, workspaceId]);
+  }, [commitBlockTransaction, workspaceId]);
 
   const exitEmptyListBlock = useCallback(async (view: EditorView, top: TopBlock) => {
     if (!pageDocRef.current || !isListBlock(top.node) || top.node.textContent.length > 0) {
@@ -1089,12 +1112,38 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           keymap({
             Enter: (_state, _dispatch, view) => {
               if (!view) return false;
+              const top = topBlockAt(view.state.doc, view.state.selection.from);
+              if (top && isListBlock(top.node)) {
+                const dispatch = (tr: Transaction) => commitBlockTransaction(view, tr);
+                return splitListItemKeepMarks(stage1Schema.nodes.list_item)(view.state, dispatch)
+                  || liftListItem(stage1Schema.nodes.list_item)(view.state, dispatch);
+              }
+              if (newlineInCode(view.state, view.dispatch)) return true;
+              if (top?.node.type.name === "todo" && top.node.content.size === 0) {
+                commitBlockTransaction(view, view.state.tr.replaceWith(top.pos, top.pos + top.node.nodeSize,
+                  stage1Schema.nodes.paragraph.create({ id: top.node.attrs.id })));
+                return true;
+              }
               return splitBlock(view);
             },
             "Shift-Enter": (_state, _dispatch, view) => {
               if (!view) return false;
+              if (view.state.selection.$from.parent.type.name === "code_block") {
+                view.dispatch(view.state.tr.insertText("\n").scrollIntoView());
+                return true;
+              }
               const hardBreak = stage1Schema.nodes.hard_break.create();
               view.dispatch(view.state.tr.replaceSelectionWith(hardBreak).scrollIntoView());
+              return true;
+            },
+            Tab: (_state, _dispatch, view) => {
+              if (!view || !isListBlock(topBlockAt(view.state.doc, view.state.selection.from)!.node)) return false;
+              sinkListItem(stage1Schema.nodes.list_item)(view.state, tr => commitBlockTransaction(view, tr));
+              return true;
+            },
+            "Shift-Tab": (_state, _dispatch, view) => {
+              if (!view || !isListBlock(topBlockAt(view.state.doc, view.state.selection.from)!.node)) return false;
+              liftListItem(stage1Schema.nodes.list_item)(view.state, tr => commitBlockTransaction(view, tr));
               return true;
             },
             Backspace: (_state, _dispatch, view) => {
@@ -1181,7 +1230,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       editorViewRef.current = null;
       view.destroy();
     };
-  }, [deleteEmptyBlock, exitEmptyListBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState]);
+  }, [commitBlockTransaction, deleteEmptyBlock, exitEmptyListBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState]);
 
   useEffect(() => {
     const view = editorViewRef.current;

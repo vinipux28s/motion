@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import {
   Settings,
   Keyboard,
@@ -205,10 +205,18 @@ function ShortcutsTab() {
   const handleStartEdit = useCallback((id: ShortcutId) => {
     setEditingId(id);
     setListeningKeys("Press a key combo...");
+  }, []);
 
+  useEffect(() => {
+    if (!editingId) return;
     const handler = (e: KeyboardEvent) => {
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') {
+        setEditingId(null);
+        setListeningKeys(null);
+        return;
+      }
 
       // Ignore modifier-only presses
       if (["Control", "Meta", "Shift", "Alt"].includes(e.key)) return;
@@ -220,15 +228,14 @@ function ShortcutsTab() {
         alt: e.altKey || undefined,
       };
 
-      updateBinding(id, binding);
+      updateBinding(editingId, binding);
       setEditingId(null);
       setListeningKeys(null);
-      window.removeEventListener("keydown", handler);
     };
 
-    // Small delay to avoid capturing the click event
-    setTimeout(() => window.addEventListener("keydown", handler), 50);
-  }, [updateBinding]);
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
+  }, [editingId, updateBinding]);
 
   return (
     <div className="space-y-1">

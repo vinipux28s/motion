@@ -93,7 +93,7 @@ test('an empty page gets a paragraph at index zero without delayed focus stealin
   await expect(title).toBeFocused();
 });
 
-for (const type of ['paragraph', 'heading_1', 'heading_2', 'heading_3', 'bulleted_list', 'numbered_list']) {
+for (const type of ['paragraph', 'heading_1', 'heading_2', 'heading_3']) {
   test(`${type} Enter splits immediately into a paragraph and preserves rich text`, async ({ page }) => {
     await openEditor(page, type);
     const editor = page.locator('.ProseMirror');
@@ -128,6 +128,85 @@ test('rapid Enter, selection replacement, and Shift Enter keep text and focus in
   await expect(editor.locator('br:not(.ProseMirror-trailingBreak)')).toHaveCount(1);
   await expect.poll(() => page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.parent_id === 'test-page').sort((a: any, b: any) => a.position - b.position).map((b: any) => JSON.parse(b.properties).text))).toEqual(['Hello', '', 'Tailline']);
   await expect(editor).toBeFocused();
+});
+
+test('plain n stays typeable even with a saved global shortcut using n', async ({ page }) => {
+  await openEditor(page, 'paragraph', '');
+  await page.evaluate(async () => {
+    const { useShortcutStore } = await import('/src/stores/shortcut-store.ts');
+    useShortcutStore.getState().updateBinding('newPage', { key: 'n' });
+  });
+  const title = page.getByRole('textbox', { name: 'Page title' });
+  await title.fill('nnN');
+  await title.press('Enter');
+  await page.keyboard.type('banana nnN');
+  await expect(page.locator('.motion-block-editor .ProseMirror')).toHaveText('banana nnN');
+  await expect(title).toHaveValue('nnN');
+  expect(await page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.type === 'page').length)).toBe(1);
+});
+
+test('closing shortcut recording removes its listener and keeps n typeable', async ({ page }) => {
+  await openEditor(page, 'paragraph', '');
+  await page.evaluate(async () => {
+    const { useUIStore } = await import('/src/stores/ui-store.ts');
+    useUIStore.getState().openSettings();
+  });
+  await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+  await page.getByRole('button', { name: '⌘+N', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Press a key combo...' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await page.keyboard.type('nn');
+  await expect(page.locator('.motion-block-editor .ProseMirror')).toHaveText('nn');
+});
+
+for (const type of ['bulleted_list', 'numbered_list']) {
+  test(`${type} continues items, indents, and exits on an empty item`, async ({ page }) => {
+    await openEditor(page, type, 'One');
+    await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+    await selectText(page, 3);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Two');
+    const list = page.locator(`.ProseMirror > ${type === 'bulleted_list' ? 'ul' : 'ol'}`);
+    await expect(list.locator(':scope > li')).toHaveText(['One', 'Two']);
+    await page.keyboard.press('Tab');
+    await expect(list.locator('li li')).toHaveText('Two');
+    await page.keyboard.press('Shift+Tab');
+    await expect(list.locator(':scope > li')).toHaveText(['One', 'Two']);
+    await page.keyboard.press('Enter');
+    await expect(list.locator(':scope > li')).toHaveCount(3);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('After');
+    await expect(list.locator(':scope > li')).toHaveText(['One', 'Two']);
+    await expect(page.locator('.motion-block-editor .ProseMirror > p')).toHaveText('After');
+    await expect.poll(() => page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.parent_id === 'test-page').map((b: any) => [b.type, JSON.parse(b.properties).text]))).toEqual([[type, 'OneTwo'], ['paragraph', 'After']]);
+  });
+}
+
+test('tasks continue unchecked and exit to a paragraph', async ({ page }) => {
+  await openEditor(page, 'todo', 'Task');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await selectText(page, 4);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Next');
+  await expect(page.locator('.motion-block-editor .ProseMirror > label')).toHaveText(['Task', 'Next']);
+  await expect(page.locator('.motion-block-editor .ProseMirror > label').last().locator('input')).not.toBeChecked();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('After');
+  await expect(page.locator('.motion-block-editor .ProseMirror > p')).toHaveText('After');
+});
+
+test('code Enter and Shift Enter insert newlines inside the code block', async ({ page }) => {
+  await openEditor(page, 'code', 'first');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await selectText(page, 5);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('third');
+  await expect(page.locator('.motion-block-editor .ProseMirror > pre')).toHaveText('first\nsecond\nthird');
+  await expect(page.locator('.motion-block-editor .ProseMirror > p')).toHaveCount(0);
 });
 
 test('gutter handles track focus and hover; the footer stays on the canvas', async ({ page }, testInfo) => {
