@@ -152,7 +152,7 @@ test('closing shortcut recording removes its listener and keeps n typeable', asy
     useUIStore.getState().openSettings();
   });
   await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
-  await page.getByRole('button', { name: 'âŒ˜+N', exact: true }).click();
+  await page.getByRole('button', { name: '⌘+N', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Press a key combo...' })).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
@@ -207,6 +207,35 @@ test('code Enter and Shift Enter insert newlines inside the code block', async (
   await page.keyboard.type('third');
   await expect(page.locator('.motion-block-editor .ProseMirror > pre')).toHaveText('first\nsecond\nthird');
   await expect(page.locator('.motion-block-editor .ProseMirror > p')).toHaveCount(0);
+});
+
+test('toolbar converts blocks and applies text, background, and link formatting', async ({ page }, testInfo) => {
+  await openEditor(page);
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await selectText(page, 0, 5);
+  const toolbar = page.getByRole('toolbar', { name: 'Text formatting' });
+  await expect(toolbar).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(page.locator('.motion-block-editor .ProseMirror strong')).toHaveText('Hello');
+  await toolbar.getByRole('button', { name: 'Text and background colors' }).click();
+  const palette = page.getByRole('group', { name: 'Colors', exact: true });
+  await palette.getByRole('button', { name: 'Blue text', exact: true }).click();
+  await expect(page.locator('.motion-block-editor .ProseMirror span[style*="color"]')).toHaveText('Hello');
+  await palette.getByRole('button', { name: 'Yellow background', exact: true }).click();
+  await expect(page.locator('.motion-block-editor .ProseMirror span[style*="background-color"]')).toHaveText('Hello');
+  await expect(palette).toContainText('Recently used');
+  await page.screenshot({ path: testInfo.outputPath('format-toolbar.png') });
+  await toolbar.getByRole('button', { name: 'Change block type' }).click();
+  await toolbar.getByRole('menuitemradio', { name: 'Heading 2' }).click();
+  await expect(page.locator('.motion-block-editor .ProseMirror > h2')).toHaveText('Hello world');
+  await expect(page.locator('.motion-block-editor .ProseMirror > h2 strong')).toHaveText('Hello');
+  await toolbar.getByRole('button', { name: 'Edit link' }).click();
+  await toolbar.getByRole('textbox', { name: 'Link URL' }).fill('example.com');
+  await toolbar.getByRole('button', { name: 'Apply link' }).click();
+  await expect(page.locator('.motion-block-editor .ProseMirror a')).toHaveAttribute('href', 'https://example.com/');
+  await toolbar.getByRole('button', { name: 'Clear formatting' }).click();
+  await expect(page.locator('.motion-block-editor .ProseMirror strong, .ProseMirror a')).toHaveCount(0);
+  await expect(page.locator('.motion-block-editor .ProseMirror > h2')).toHaveText('Hello world');
 });
 
 test('gutter handles track focus and hover; the footer stays on the canvas', async ({ page }, testInfo) => {
