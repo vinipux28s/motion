@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 
 async function selectText(page: Page, start: number, end = start) {
-  await page.locator('.ProseMirror').evaluate((editor, { start, end }) => {
+  await page.locator('.motion-block-editor .ProseMirror').evaluate((editor, { start, end }) => {
     const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
     const range = document.createRange();
     range.setStart(text, start);
@@ -58,13 +58,13 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
   }, { type, text, empty });
   await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Page title' })).toBeVisible();
-  await expect(page.locator('.ProseMirror')).toBeVisible();
+  await expect(page.locator('.motion-block-editor .ProseMirror')).toBeVisible();
 }
 
 test('title Enter and end-only Down Arrow navigate to the first block; Backspace returns to title end', async ({ page }) => {
   await openEditor(page);
   const title = page.getByRole('textbox', { name: 'Page title' });
-  const editor = page.locator('.ProseMirror');
+  const editor = page.locator('.motion-block-editor .ProseMirror');
   await title.focus();
   await title.press('Home');
   await title.press('ArrowDown');
@@ -86,7 +86,7 @@ test('an empty page gets a paragraph at index zero without delayed focus stealin
   const title = page.getByRole('textbox', { name: 'Page title' });
   await title.focus();
   await title.press('Enter');
-  await expect(page.locator('.ProseMirror')).toBeFocused();
+  await expect(page.locator('.motion-block-editor .ProseMirror')).toBeFocused();
   await page.keyboard.press('Backspace');
   await expect(title).toBeFocused();
   await expect.poll(() => page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.parent_id === 'test-page').map((b: any) => [b.type, b.position]))).toEqual([['paragraph', 0]]);
@@ -96,7 +96,7 @@ test('an empty page gets a paragraph at index zero without delayed focus stealin
 for (const type of ['paragraph', 'heading_1', 'heading_2', 'heading_3']) {
   test(`${type} Enter splits immediately into a paragraph and preserves rich text`, async ({ page }) => {
     await openEditor(page, type);
-    const editor = page.locator('.ProseMirror');
+    const editor = page.locator('.motion-block-editor .ProseMirror');
     await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('ControlOrMeta+b');
@@ -115,7 +115,7 @@ for (const type of ['paragraph', 'heading_1', 'heading_2', 'heading_3']) {
 
 test('rapid Enter, selection replacement, and Shift Enter keep text and focus intact', async ({ page }) => {
   await openEditor(page);
-  const editor = page.locator('.ProseMirror');
+  const editor = page.locator('.motion-block-editor .ProseMirror');
   await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
   await selectText(page, 5, 11);
   await page.keyboard.press('Enter');
@@ -152,7 +152,7 @@ test('closing shortcut recording removes its listener and keeps n typeable', asy
     useUIStore.getState().openSettings();
   });
   await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
-  await page.getByRole('button', { name: '⌘+N', exact: true }).click();
+  await page.getByRole('button', { name: 'âŒ˜+N', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Press a key combo...' })).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
@@ -211,18 +211,18 @@ test('code Enter and Shift Enter insert newlines inside the code block', async (
 
 test('gutter handles track focus and hover; the footer stays on the canvas', async ({ page }, testInfo) => {
   await openEditor(page);
-  const editor = page.locator('.ProseMirror');
+  const editor = page.locator('.motion-block-editor .ProseMirror');
   const title = page.getByRole('textbox', { name: 'Page title' });
   const first = editor.locator(':scope > p').first();
   await title.press('Enter');
-  await expect(first).toHaveClass(/motion-editor-block-active/);
-  await expect(first.locator('.motion-block-grip')).toHaveCSS('opacity', '0.7');
+  await page.mouse.move(100, 100);
+  await expect(first.locator('.motion-block-grip')).toHaveCSS('opacity', '0');
   await expect(first.locator('svg circle')).toHaveCount(6);
   await selectText(page, 11);
   await page.keyboard.press('Enter');
   await page.keyboard.type('Tail');
   const second = editor.locator(':scope > p').last();
-  await expect(second).toHaveClass(/motion-editor-block-active/);
+  await expect(second.locator('.motion-block-grip')).toHaveCSS('opacity', '0');
   await title.focus();
   await expect(second.locator('.motion-block-grip')).toHaveCSS('opacity', '0');
   await first.hover();
@@ -233,14 +233,42 @@ test('gutter handles track focus and hover; the footer stays on the canvas', asy
   const canvas = await page.locator('main').boundingBox();
   expect(footer!.x + footer!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width);
   expect(footer!.y + footer!.height).toBeLessThanOrEqual(canvas!.y + canvas!.height);
-  await first.locator('.motion-block-grip').dragTo(second, { targetPosition: { x: 40, y: 28 } });
+  const handle = await first.locator('.motion-block-grip').boundingBox();
+  const target = await second.boundingBox();
+  await page.mouse.move(handle!.x + 12, handle!.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(target!.x + 40, target!.y + 28, { steps: 6 });
+  await expect(page.locator('.motion-block-drag-preview')).toContainText('Hello world');
+  await expect(page.locator('.motion-block-drag-preview')).toHaveCSS('opacity', '0.75');
+  await expect(first).toHaveCSS('opacity', '0.35');
+  await expect(editor.locator(':scope > p')).toHaveCount(2);
+  await page.mouse.up();
+  await expect(page.locator('.motion-block-drag-preview')).toHaveCount(0);
   await expect(editor.locator(':scope > p')).toHaveText(['Tail', 'Hello world']);
+  await expect.poll(() => page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.parent_id === 'test-page').sort((a: any, b: any) => a.position - b.position).map((b: any) => JSON.parse(b.properties).text))).toEqual(['Tail', 'Hello world']);
   await page.screenshot({ path: testInfo.outputPath('editor-polish.png') });
+});
+
+test('Escape cancels a drag and removes its preview without changing content', async ({ page }) => {
+  await openEditor(page);
+  const block = page.locator('.motion-block-editor .ProseMirror > p');
+  await block.hover();
+  const grip = await block.locator('.motion-block-grip').boundingBox();
+  await page.mouse.move(grip!.x + 12, grip!.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(grip!.x + 100, grip!.y + 40, { steps: 5 });
+  await expect(page.locator('.motion-block-drag-preview')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.motion-block-drag-preview')).toHaveCount(0);
+  await expect(block).toHaveCSS('opacity', '1');
+  await expect(block).toHaveText('Hello world');
+  await expect(block).toHaveCount(1);
 });
 
 test('divider grip sits in the gutter and locked pages keep editing controls inactive', async ({ page }) => {
   await openEditor(page, 'divider', '');
-  const divider = page.locator('.ProseMirror > hr');
+  const divider = page.locator('.motion-block-editor .ProseMirror > hr');
   await divider.hover();
   const grip = page.locator('.motion-block-grip-leaf');
   await expect(grip).toHaveCSS('opacity', '0.7');
@@ -249,7 +277,7 @@ test('divider grip sits in the gutter and locked pages keep editing controls ina
   expect(gripBox!.x + gripBox!.width).toBeLessThan(blockBox!.x);
   await page.getByRole('button', { name: 'Lock', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Page title' })).toHaveAttribute('readonly', '');
-  await expect(page.locator('.ProseMirror')).toHaveAttribute('contenteditable', 'false');
+  await expect(page.locator('.motion-block-editor .ProseMirror')).toHaveAttribute('contenteditable', 'false');
 });
 
 test('footer follows real Hocuspocus acknowledgements, offline edits, and reconnection', async ({ page }) => {
@@ -292,7 +320,7 @@ test('footer follows real Hocuspocus acknowledgements, offline edits, and reconn
     sockets.at(-1)!.destroy();
     await expect(footer).toHaveText('Offline (Local SQLite)');
     await page.keyboard.type(' offline');
-    await expect(page.locator('.ProseMirror')).toContainText('Local edit offline');
+    await expect(page.locator('.motion-block-editor .ProseMirror')).toContainText('Local edit offline');
     await page.context().setOffline(false);
     await expect(footer).toHaveText('Synced', { timeout: 15_000 });
     await expect.poll(() => server.hocuspocus.documents.get('test-page')?.getXmlFragment('prosemirror').toString()).toContain('Local edit offline');

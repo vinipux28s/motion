@@ -1,4 +1,4 @@
-/* ── Editor styles ─────────────────────────────────────────── */
+/* â”€â”€ Editor styles â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 /* Uses Motion design tokens from app.css                      */
 
 /* Remove ALL outlines/borders from the editor */
@@ -27,7 +27,7 @@
   color: var(--color-text);
 }
 
-/* ── Placeholder ─────────────────────────────────────────── */
+/* â”€â”€ Placeholder â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor .ProseMirror p.is-editor-empty:first-child::before,
 .tiptap-editor .ProseMirror .is-empty::before {
   content: attr(data-placeholder);
@@ -37,7 +37,7 @@
   height: 0;
 }
 
-/* ── Headings ────────────────────────────────────────────── */
+/* â”€â”€ Headings â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor h1 {
   font-size: 1.875rem;
   font-weight: 700;
@@ -67,12 +67,12 @@
   color: var(--color-text);
 }
 
-/* ── Paragraphs ──────────────────────────────────────────── */
+/* â”€â”€ Paragraphs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor p {
   margin-bottom: 0.25rem;
 }
 
-/* ── Links ───────────────────────────────────────────────── */
+/* â”€â”€ Links â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor a,
 .tiptap-editor .editor-link {
   color: var(--color-accent);
@@ -91,7 +91,7 @@
   /* JS handles open via handleClick when ctrlKey/metaKey is held */
 }
 
-/* ── Code ────────────────────────────────────────────────── */
+/* â”€â”€ Code â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor code {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -136,7 +136,7 @@
   color: var(--color-text-secondary);
 }
 
-/* ── Code syntax highlight tokens ────────────────────────── */
+/* â”€â”€ Code syntax highlight tokens â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor pre .hljs-comment,
 .tiptap-editor pre .hljs-quote { color: #6a737d; font-style: italic; }
 .tiptap-editor pre .hljs-keyword,
@@ -158,7 +158,7 @@
 .tiptap-editor pre .hljs-emphasis { font-style: italic; }
 .tiptap-editor pre .hljs-strong { font-weight: bold; }
 
-/* ── Stage 1 virtualized ProseMirror blocks ───────────────── */
+/* â”€â”€ Stage 1 virtualized ProseMirror blocks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .motion-block-editor {
   caret-color: var(--color-accent);
 }
@@ -284,10 +284,6 @@
   transition: box-shadow 120ms ease;
 }
 
-.ProseMirror-focused > .motion-editor-block-active {
-  box-shadow: -3px 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent);
-}
-
 .motion-block-grip {
   position: absolute;
   left: -32px;
@@ -308,20 +304,41 @@
 }
 
 .motion-editor-block:hover .motion-block-grip,
-.ProseMirror-focused > .motion-editor-block-active .motion-block-grip,
 .motion-block-grip:hover,
-.motion-block-grip-leaf:has(+ .motion-editor-block:hover),
-.ProseMirror-focused > .motion-block-grip-leaf:has(+ .motion-editor-block-active) {
+.motion-block-grip-leaf:has(+ .motion-editor-block:hover) {
   opacity: 0.7;
 }
 
 .motion-block-grip:hover {
-  background: var(--color-bg-secondary);
   opacity: 1;
 }
 
 .motion-block-grip:active {
   cursor: grabbing;
+}
+
+.motion-block-grip { touch-action: none; }
+.motion-block-grip svg { pointer-events: none; }
+.motion-is-dragging .motion-format-toolbar { display: none; }
+.motion-is-dragging, .motion-is-dragging * { cursor: grabbing !important; user-select: none !important; }
+.motion-block-drag-preview {
+  position: fixed;
+  z-index: 10020;
+  pointer-events: none;
+  opacity: 0.75;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--color-surface-elevated);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+.motion-block-drag-preview .ProseMirror { min-height: 0; }
+.motion-block-drop-line {
+  position: fixed;
+  z-index: 10019;
+  height: 2px;
+  background: var(--color-accent);
+  pointer-events: none;
 }
 
 .motion-unified-editor .ProseMirror > .motion-block-grip-leaf {
@@ -486,7 +503,7 @@
   outline: none;
 }
 
-/* ── Blockquote ──────────────────────────────────────────── */
+/* â”€â”€ Blockquote â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor blockquote {
   border-left: 3px solid var(--color-accent);
   padding-left: 1rem;
@@ -495,7 +512,7 @@
   font-style: italic;
 }
 
-/* ── Highlight ───────────────────────────────────────────── */
+/* â”€â”€ Highlight â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor mark {
   background-color: rgba(250, 204, 21, 0.25);
   color: inherit;
@@ -503,14 +520,14 @@
   padding: 0.1em 0.15em;
 }
 
-/* ── Horizontal rule ─────────────────────────────────────── */
+/* â”€â”€ Horizontal rule â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor hr {
   border: none;
   border-top: 1px solid var(--color-border);
   margin: 1.5rem 0;
 }
 
-/* ── Lists ───────────────────────────────────────────────── */
+/* â”€â”€ Lists â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor ul,
 .tiptap-editor ol {
   padding-left: 1.5rem;
@@ -540,7 +557,7 @@
   width: 100%;
 }
 
-/* ── Task list ───────────────────────────────────────────── */
+/* â”€â”€ Task list â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor ul[data-type="taskList"] {
   list-style: none;
   padding: 0;
@@ -590,7 +607,7 @@
   color: var(--color-text-tertiary);
 }
 
-/* ── Toggle list (details/summary) — NodeView controlled ─ */
+/* â”€â”€ Toggle list (details/summary) â€” NodeView controlled â”€ */
 .tiptap-editor .details-toggle {
   /* Styled via Tailwind in the NodeView component */
 }
@@ -610,7 +627,7 @@
 .tiptap-editor summary { list-style: none; }
 .tiptap-editor summary::-webkit-details-marker { display: none; }
 
-/* ── Callout ─────────────────────────────────────────────── */
+/* â”€â”€ Callout â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor div[data-type="callout"] {
   display: flex;
   gap: 0.75rem;
@@ -634,7 +651,7 @@
   margin: 0;
 }
 
-/* ── Image ───────────────────────────────────────────────── */
+/* â”€â”€ Image â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor img {
   max-width: 100%;
   height: auto;
@@ -646,7 +663,7 @@
   outline-offset: 2px;
 }
 
-/* ── Table ───────────────────────────────────────────────── */
+/* â”€â”€ Table â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor table {
   border-collapse: collapse;
   width: 100%;
@@ -681,12 +698,12 @@
   cursor: col-resize;
 }
 
-/* ── Text colors ─────────────────────────────────────────── */
+/* â”€â”€ Text colors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor [style*="color"] {
   /* Ensure text color overrides are visible */
 }
 
-/* ── Emoji / cover bar ───────────────────────────────────── */
+/* â”€â”€ Emoji / cover bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .page-cover {
   width: 100%;
   height: 200px;
@@ -700,7 +717,7 @@
   user-select: none;
 }
 
-/* ── Nested block support ────────────────────────────────── */
+/* â”€â”€ Nested block support â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor .ProseMirror > * + * {
   margin-top: 0.35rem;
 }
@@ -708,7 +725,7 @@
   margin-top: 0.2rem;
 }
 
-/* ── Block drag handle ───────────────────────────────────── */
+/* â”€â”€ Block drag handle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .block-handle {
   position: absolute;
   width: 20px;
@@ -733,7 +750,7 @@
   cursor: grabbing;
 }
 
-/* ── Block handle action menu ────────────────────────────── */
+/* â”€â”€ Block handle action menu â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .block-handle-menu {
   position: absolute;
   z-index: 50;
@@ -779,7 +796,7 @@
   background: var(--color-border);
 }
 
-/* ── Block drop indicator ───────────────────── */
+/* â”€â”€ Block drop indicator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .block-drop-indicator {
   position: absolute;
   left: 0;
@@ -792,7 +809,7 @@
   transition: top 0.05s ease;
 }
 
-/* ── Columns layout ─────────────────────────── */
+/* â”€â”€ Columns layout â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor div[data-type="columns"] {
   display: grid !important;
   gap: 16px;
@@ -810,22 +827,22 @@
   border-color: var(--color-primary);
 }
 
-/* ── Web Bookmark ───────────────────────────── */
+/* â”€â”€ Web Bookmark â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor div[data-type="webBookmark"] {
   margin: 8px 0;
 }
 
-/* ── Math Block ─────────────────────────────── */
+/* â”€â”€ Math Block â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor div[data-type="mathBlock"] {
   margin: 8px 0;
 }
 
-/* ── Embed ──────────────────────────────────── */
+/* â”€â”€ Embed â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor div[data-type="embed"] {
   margin: 8px 0;
 }
 
-/* ── Comment highlights ─────────────────────── */
+/* â”€â”€ Comment highlights â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tiptap-editor .comment-highlight {
   background-color: rgba(255, 212, 0, 0.2);
   border-bottom: 2px solid rgba(255, 212, 0, 0.6);
