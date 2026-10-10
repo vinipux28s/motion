@@ -164,6 +164,65 @@
   scroll-padding-top: 20px;
 }
 
+.motion-rich-block { position: relative; margin: 12px 0; min-width: 0; }
+.motion-rich-edit { position: absolute; top: 8px; right: 8px; padding: 3px 8px; border: 1px solid var(--color-border); border-radius: 5px; background: var(--color-bg); color: var(--color-text-secondary); cursor: pointer; font-size: 11px; }
+.motion-rich-edit[hidden], .motion-block-controls[hidden] { display: none; }
+.motion-rich-body { border: 1px solid var(--color-border); border-radius: 10px; padding: 16px; background: var(--color-bg-secondary); overflow: hidden; }
+.motion-rich-body img, .motion-rich-body video { display: block; max-width: 100%; max-height: 560px; border-radius: 7px; margin: auto; }
+.motion-rich-body audio { width: 100%; }
+.motion-rich-body iframe { display: block; border: 0; border-radius: 8px; width: 100%; height: 340px; background: var(--color-bg); }
+.motion-rich-body small { display: block; overflow-wrap: anywhere; color: var(--color-text-muted); font-size: 11px; margin-top: 8px; }
+.motion-rich-body button { cursor: pointer; border: 0; border-radius: 6px; background: var(--color-bg-secondary); color: var(--color-text); padding: 6px 10px; font-size: 13px; }
+.motion-media-placeholder { display: grid; place-items: center; min-height: 100px; font-size: 13px; color: var(--color-text-secondary); }
+.motion-media-caption { margin: 10px 0 0; text-align: center; font-size: 12px; color: var(--color-text-muted); }
+.motion-block-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 8px 0; padding: 0; border: 0; min-width: 0; }
+.motion-block-controls form { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.motion-block-controls input:not([type=file]), .motion-block-controls select { min-width: 0; flex: 1; max-width: 100%; padding: 6px 8px; border: 1px solid var(--color-border); border-radius: 6px; font-size: 12px; background: var(--color-bg); color: var(--color-text); }
+.motion-block-controls input:focus-visible, .motion-block-controls button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.motion-block-controls button, .motion-upload-label { border: 1px solid var(--color-border); background: var(--color-bg-secondary); color: var(--color-text-secondary); padding: 5px 8px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+.motion-block-controls button:hover { color: var(--color-text); background: var(--color-surface-elevated); }
+.motion-block-controls:disabled { opacity: 0.5; }
+.motion-upload-label { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.motion-upload-label input { max-width: 200px; font-size: 11px; }
+.motion-rich-message { color: var(--color-text-secondary); font-size: 12px; margin-top: 6px; }
+.motion-rich-message:empty { display: none; }
+.motion-link-card { display: block; padding: 10px 12px; border-radius: 7px; background: var(--color-bg); color: var(--color-text); text-decoration: none; overflow-wrap: anywhere; }
+.motion-link-card:hover { color: var(--color-accent); }
+.motion-rich-block table { border-collapse: collapse; table-layout: fixed; width: 100%; }
+.motion-rich-block td, .motion-rich-block th { position: relative; border: 1px solid var(--color-border); min-width: 70px; padding: 8px 10px; vertical-align: top; }
+.motion-rich-block th { background: var(--color-bg-secondary); font-weight: 600; }
+.motion-rich-block td p, .motion-rich-block th p { margin: 0; }
+.motion-rich-block .selectedCell::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+.motion-rich-block[data-rich-type=toggle] { position: relative; }
+.motion-rich-block[data-rich-type=toggle] > .motion-block-controls { position: absolute; left: 0; top: 0; margin: 0; }
+.motion-rich-block[data-rich-type=toggle] > .motion-block-controls button { border: 0; background: transparent; font-size: 17px; padding: 0 4px; }
+.motion-toggle-content { padding-left: 28px; }
+.motion-toggle-content [data-toggle-title] { min-height: 30px; font-weight: 550; }
+.motion-rich-block[data-open=false] .motion-toggle-content > :not(:first-child) { display: none; }
+.motion-rich-block[data-level='1'] [data-toggle-title] { font-size: 1.5rem; font-weight: 650; }
+.motion-rich-block[data-level='2'] [data-toggle-title] { font-size: 1.25rem; font-weight: 650; }
+.motion-rich-block[data-level='3'] [data-toggle-title] { font-size: 1.1rem; font-weight: 650; }
+.motion-unified-editor [data-columns] { display: grid; gap: 18px; margin: 12px 0; }
+.motion-unified-editor [data-column] { min-width: 0; border: 1px dashed var(--color-border); border-radius: 8px; padding: 10px; min-height: 80px; }
+.motion-unified-editor [data-callout] { display: flex; gap: 12px; padding: 14px; border-radius: 8px; background: var(--color-bg-secondary); border: 1px solid var(--color-border); }
+.motion-unified-editor [data-callout] > div { flex: 1; min-width: 0; }
+.motion-tabs-content { border: 1px solid var(--color-border); padding: 12px; border-radius: 8px; }
+.motion-tabs-content > [data-tab-pane] { display: none; min-height: 64px; }
+.motion-block-controls [role=tab][aria-selected=true] { color: var(--color-accent); border-color: var(--color-accent); }
+.motion-rich-block[data-rich-type=table_of_contents] .motion-rich-body button { display: block; background: transparent; width: 100%; text-align: left; }
+.motion-rich-block[data-rich-type=breadcrumb] .motion-rich-body { padding: 8px; border: 0; background: transparent; }
+.motion-rich-block[data-rich-type=synced_block] .motion-rich-body { border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border)); }
+.motion-synced-content h1 { font-size: 1.5rem; font-weight: 650; }
+.motion-synced-content h2 { font-size: 1.25rem; font-weight: 650; }
+.motion-synced-content h3 { font-size: 1.1rem; font-weight: 650; }
+.motion-synced-content ul { list-style-type: disc; padding-left: 1.5rem; }
+.motion-synced-content ol { list-style-type: decimal; padding-left: 1.5rem; }
+.motion-synced-content pre { overflow: auto; padding: 10px; border-radius: 7px; background: var(--color-bg); }
+@media (max-width: 900px) {
+  .motion-unified-editor [data-columns] { gap: 8px; }
+  .motion-unified-editor [data-column] { padding: 6px; }
+}
+
 .motion-unified-editor .ProseMirror {
   min-height: 320px;
   color: var(--color-text);

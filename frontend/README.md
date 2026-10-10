@@ -4,6 +4,17 @@ This template should help get you started developing with Tauri, React and Types
 
 ## Editor checks
 
+The title, cover, and blocks share one page scroll area. Type `/` to insert
+tables, image/video/audio/file blocks, bookmarks and website embeds, callouts,
+toggle headings, 2–5 columns, tabs, equations, buttons, navigation blocks, or
+synced references. Tables support cell editing, Tab navigation, and row/column
+controls. Configured media and components expose their settings through Edit.
+
+Uploads up to 50 MB are stored in Motion's local assets folder. External URLs
+are available for shared media; local uploads remain on the device that saved
+them. Websites that disallow iframe embedding can be opened using Open website.
+Synced references mirror their source live; use Open original to edit the source.
+
 Install frontend dependencies with `npm install --legacy-peer-deps` (the existing
 collaboration cursor extension uses Tiptap 2 peer dependencies). Install the relay
 dependencies with `npm install --prefix ../backend-sync`, then run

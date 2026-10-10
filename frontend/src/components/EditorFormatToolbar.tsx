@@ -97,7 +97,7 @@ export function EditorFormatToolbar({ state, onToggle, onColor, onBlockType, onC
   return createPortal(
     <div ref={root} className="motion-format-toolbar" style={{ top: state.top, left: state.left }} role="toolbar" aria-label="Text formatting"
       onMouseDown={event => { if (!(event.target as Element).closest('input')) event.preventDefault(); }}>
-      <button type="button" className="motion-format-type" aria-label="Change block type" aria-expanded={menu === 'types'} onClick={() => setMenu(menu === 'types' ? null : 'types')}>
+      <button type="button" className="motion-format-type" aria-label="Change block type" disabled={state.blockType === "toggle_title"} aria-expanded={menu === 'types'} onClick={() => setMenu(menu === 'types' ? null : 'types')}>
         <Type size={18} /><span>{block.label}</span><ChevronRight size={16} />
       </button>
       {menu === 'types' && <div className="motion-format-type-menu" role="menu" aria-label="Block types">

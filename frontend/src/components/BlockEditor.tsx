@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { EditorState, Selection, TextSelection, NodeSelection, type Transaction } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { Schema, type MarkType, type Node as ProseMirrorNode, type NodeSpec } from "@tiptap/pm/model";
-import { baseKeymap, toggleMark, newlineInCode } from "@tiptap/pm/commands";
+import { baseKeymap, toggleMark, newlineInCode, splitBlockKeepMarks as splitTextBlock } from "@tiptap/pm/commands";
 import { splitListItemKeepMarks, liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 import { keymap } from "@tiptap/pm/keymap";
 import { schema as basicSchema } from "@tiptap/pm/schema-basic";
@@ -14,6 +14,9 @@ import { SlashMenu, type SlashMenuRef } from "./SlashMenu";
 import { PageHeader } from "./PageHeader";
 import { EditorSyncStatus } from "./EditorSyncStatus";
 import { EditorFormatToolbar, type InlineMark, type FormatState, type TextBlockType } from "./EditorFormatToolbar";
+import { richNodes, richBlockType, createRichNode, RICH_TYPES, RICH_SLASH_ITEMS } from "@/lib/editor-rich-schema";
+import { createRichViews } from "@/lib/editor-rich-node-views";
+import { tableEditing, goToNextCell, isInTable } from "@tiptap/pm/tables";
 import { blockInteractions } from "@/lib/editor-block-interactions";
 import { Button } from "@/components/ui/button";
 import { useBlockStore } from "@/stores/block-store";
@@ -31,19 +34,9 @@ interface BlockEditorProps {
   pageId: string;
 }
 
-type Stage1BlockType =
-  | "paragraph"
-  | "heading_1"
-  | "heading_2"
-  | "heading_3"
-  | "bulleted_list"
-  | "numbered_list"
-  | "todo"
-  | "quote"
-  | "code"
-  | "divider";
+type EditorBlockType = Exclude<BlockType, "page">;
 
-type LocalSlashItem = SlashCommandItem & { blockType: Stage1BlockType };
+type LocalSlashItem = SlashCommandItem & { blockType: EditorBlockType; attrs?: BlockProperties };
 
 interface SlashState {
   query: string;
@@ -87,6 +80,7 @@ const STAGE_1_TYPES = new Set<BlockType>([
   "quote",
   "code",
   "divider",
+  ...RICH_TYPES,
 ]);
 
 const LOCAL_SLASH_ITEMS: LocalSlashItem[] = [
@@ -163,15 +157,6 @@ const LOCAL_SLASH_ITEMS: LocalSlashItem[] = [
     command: () => undefined,
   },
   {
-    title: "Code",
-    description: "Code block",
-    icon: "codeXml",
-    group: "Blocks",
-    preview: `<pre style="margin:0;padding:10px;border-radius:6px;background:var(--color-bg-secondary)">const value = "Motion";</pre>`,
-    blockType: "code",
-    command: () => undefined,
-  },
-  {
     title: "Divider",
     description: "Horizontal rule",
     icon: "minus",
@@ -180,6 +165,7 @@ const LOCAL_SLASH_ITEMS: LocalSlashItem[] = [
     blockType: "divider",
     command: () => undefined,
   },
+  ...RICH_SLASH_ITEMS.map(item => ({ ...item, blockType: item.blockType as EditorBlockType, command: () => undefined })),
 ];
 
 const blockAttrs = {
@@ -275,6 +261,7 @@ const nodes: Record<string, NodeSpec> = {
       ["span", 0],
     ],
   },
+  ...richNodes,
 };
 
 const stage1Schema = new Schema({
@@ -325,20 +312,22 @@ function getPageTitle(page: Block | undefined): string {
   return String(safeParseProps(page.properties).text ?? "Untitled");
 }
 
-function normalizeType(type: BlockType): Stage1BlockType {
-  return STAGE_1_TYPES.has(type) ? (type as Stage1BlockType) : "paragraph";
+function normalizeType(type: BlockType): EditorBlockType {
+  return STAGE_1_TYPES.has(type) ? (type as EditorBlockType) : "paragraph";
 }
 
-function headingLevel(type: Stage1BlockType): number {
+function headingLevel(type: EditorBlockType): number {
   if (type === "heading_1") return 1;
   if (type === "heading_2") return 2;
   if (type === "heading_3") return 3;
   return 1;
 }
 
-function nodeTypeToBlockType(node: ProseMirrorNode): Stage1BlockType {
+function nodeTypeToBlockType(node: ProseMirrorNode): EditorBlockType {
+  const rich = richBlockType(node);
+  if (rich) return rich as EditorBlockType;
   if (node.type.name === "heading") {
-    return `heading_${node.attrs.level || 1}` as Stage1BlockType;
+    return `heading_${node.attrs.level || 1}` as EditorBlockType;
   }
   if (node.type.name === "bullet_list") return "bulleted_list";
   if (node.type.name === "ordered_list") return "numbered_list";
@@ -374,6 +363,7 @@ function blockToNode(block: Block, text = getBlockText(block)): ProseMirrorNode 
   }
 
   const props = safeParseProps(block.properties);
+  if (RICH_TYPES.includes(type)) return createRichNode(stage1Schema, type, block.id, props, text);
 
   switch (type) {
     case "heading_1":
@@ -506,12 +496,12 @@ function normalizeEditorListOrders(view: EditorView): void {
 }
 
 function slashQuery(text: string): string | null {
-  const match = text.match(/(?:^| )\/([^\s]*)$/);
+  const match = text.match(/(?:^|\s)\/([^/\n]*)$/);
   return match ? match[1] : null;
 }
 
 function removeSlashTrigger(text: string): string {
-  return text.replace(/(^| )\/[^\s]*$/, "$1");
+  return text.replace(/(^|\s)\/[^/\n]*$/, "$1");
 }
 
 function markActive(view: EditorView, markName: InlineMark): boolean {
@@ -570,7 +560,10 @@ function bubbleState(view: EditorView): BubbleState {
       strike: markActive(view, "strike"),
       code: markActive(view, "code"),
     },
-    blockType: top ? nodeTypeToBlockType(top.node) : "paragraph",
+    blockType: view.state.selection.$from.parent.type.name === "toggle_title" ? "toggle_title"
+      : view.state.selection.$from.depth >= 2 && view.state.selection.$from.node(-1).type.name === "list_item"
+        ? nodeTypeToBlockType(view.state.selection.$from.node(-2))
+        : top ? nodeTypeToBlockType(view.state.selection.$from.parent) : "paragraph",
     link,
     textColor: markColor(view, "text_color"),
     highlightColor: markColor(view, "highlight"),
@@ -734,6 +727,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     const text = node.textContent;
     const properties = {
       ...safeParseProps(block.properties),
+      ...node.attrs,
       text,
       checked: node.type.name === "todo" ? Boolean(node.attrs.checked) : undefined,
       pm: node.toJSON(),
@@ -915,7 +909,26 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     if (!id) return;
 
     const localItem = item as LocalSlashItem;
-    const nextText = removeSlashTrigger(top.node.textContent);
+    const selection = view.state.selection.$from;
+    const parent = selection.parent;
+    const position = parent.isTextblock ? selection.before() : top.pos;
+    const current = parent.isTextblock ? parent : top.node;
+    const nextText = removeSlashTrigger(current.textContent);
+    if (RICH_TYPES.includes(localItem.blockType)) {
+      const rich = createRichNode(stage1Schema, localItem.blockType, selection.depth === 1 ? id : null, localItem.attrs, nextText);
+      const paragraph = stage1Schema.nodes.paragraph.create();
+      const tr = view.state.tr.replaceWith(position, position + current.nodeSize, rich.isAtom ? [rich, paragraph] : rich);
+      tr.setSelection(Selection.near(tr.doc.resolve(position + (rich.isAtom ? rich.nodeSize + 1 : rich.type.name === "toggle" ? 2 : 1))));
+      commitBlockTransaction(view, tr);
+      return;
+    }
+    if (selection.depth > 1) {
+      const temporary = { id: "", type: localItem.blockType, properties: "{}" } as Block;
+      const replacement = blockToNode(temporary, nextText);
+      const tr = view.state.tr.replaceWith(position, position + current.nodeSize, replacement.type.create({ ...replacement.attrs, id: null }, replacement.content));
+      commitBlockTransaction(view, tr.setSelection(Selection.near(tr.doc.resolve(position + textStartOffset(replacement) + nextText.length))));
+      return;
+    }
     const block = contentBlocksRef.current.find((item) => item.id === id) ?? {
       id,
       parent_id: pageId,
@@ -942,9 +955,13 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         pm: nextTop.node.toJSON(),
       },
     });
-  }, [pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
+  }, [commitBlockTransaction, pageId, persistNode, setSlashMenuState, updateBlock, workspaceId]);
 
   const handleKeyDown = useCallback((view: EditorView, event: KeyboardEvent): boolean => {
+    if (["Backspace", "Delete"].includes(event.key) && view.state.selection instanceof NodeSelection && view.state.selection.node.isAtom) {
+      commitBlockTransaction(view, view.state.tr.deleteSelection());
+      return true;
+    }
     if ((event.key === "Backspace" || event.key === "Delete") && selectionCoversDocument(view)) {
       const firstBlock = topBlocks(view.state.doc)[0];
       const fallbackBlock = contentBlocksRef.current[0];
@@ -988,7 +1005,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     }
 
     return false;
-  }, [applySlashCommand, deleteBlock, persistNode, setSlashMenuState]);
+  }, [applySlashCommand, commitBlockTransaction, deleteBlock, persistNode, setSlashMenuState]);
 
   useEffect(() => {
     const host = editorHostRef.current;
@@ -996,6 +1013,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     const yXmlFragment = getEditorFragment(pageDoc, contentBlocks, !remoteSyncEnabled || remoteInitialSyncDone);
     const { doc, mapping } = initProseMirrorDoc(yXmlFragment, stage1Schema);
 
+    const richViews = createRichViews(workspaceId, pageId, commitBlockTransaction);
     const view = new EditorView(host, {
       state: EditorState.create({
         doc,
@@ -1014,12 +1032,23 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
             Enter: (_state, _dispatch, view) => {
               if (!view) return false;
               const top = topBlockAt(view.state.doc, view.state.selection.from);
-              if (top && isListBlock(top.node)) {
+              if (view.state.selection.$from.depth >= 2 && view.state.selection.$from.node(-1).type === stage1Schema.nodes.list_item) {
                 const dispatch = (tr: Transaction) => commitBlockTransaction(view, tr);
                 return splitListItemKeepMarks(stage1Schema.nodes.list_item)(view.state, dispatch)
                   || liftListItem(stage1Schema.nodes.list_item)(view.state, dispatch);
               }
               if (newlineInCode(view.state, view.dispatch)) return true;
+              if (top?.node.isAtom) {
+                const position = top.pos + top.node.nodeSize;
+                const tr = view.state.tr.insert(position, stage1Schema.nodes.paragraph.create());
+                commitBlockTransaction(view, tr.setSelection(Selection.near(tr.doc.resolve(position + 1))));
+                return true;
+              }
+              if (view.state.selection.$from.parent.type.name === "toggle_title") {
+                view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(view.state.selection.$from.after() + 1))).scrollIntoView());
+                return true;
+              }
+              if (view.state.selection.$from.depth > 1) return splitTextBlock(view.state, tr => commitBlockTransaction(view, tr));
               if (top?.node.type.name === "todo" && top.node.content.size === 0) {
                 commitBlockTransaction(view, view.state.tr.replaceWith(top.pos, top.pos + top.node.nodeSize,
                   stage1Schema.nodes.paragraph.create({ id: top.node.attrs.id })));
@@ -1038,19 +1067,23 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
               return true;
             },
             Tab: (_state, _dispatch, view) => {
-              if (!view || !isListBlock(topBlockAt(view.state.doc, view.state.selection.from)!.node)) return false;
+              if (!view) return false;
+              if (isInTable(view.state)) return goToNextCell(1)(view.state, tr => commitBlockTransaction(view, tr));
+              if (view.state.selection.$from.depth < 2 || view.state.selection.$from.node(-1).type !== stage1Schema.nodes.list_item) return false;
               sinkListItem(stage1Schema.nodes.list_item)(view.state, tr => commitBlockTransaction(view, tr));
               return true;
             },
             "Shift-Tab": (_state, _dispatch, view) => {
-              if (!view || !isListBlock(topBlockAt(view.state.doc, view.state.selection.from)!.node)) return false;
+              if (!view) return false;
+              if (isInTable(view.state)) return goToNextCell(-1)(view.state, tr => commitBlockTransaction(view, tr));
+              if (view.state.selection.$from.depth < 2 || view.state.selection.$from.node(-1).type !== stage1Schema.nodes.list_item) return false;
               liftListItem(stage1Schema.nodes.list_item)(view.state, tr => commitBlockTransaction(view, tr));
               return true;
             },
             Backspace: (_state, _dispatch, view) => {
               if (!view) return false;
               const top = topBlockAt(view.state.doc, view.state.selection.from);
-              if (!top || !view.state.selection.empty || textOffset(view, top) !== 0) return false;
+              if (!top || !view.state.selection.empty || (textOffset(view, top) !== 0 && view.state.selection.from !== Selection.atStart(view.state.doc).from)) return false;
               if (top.index === 0) {
                 const titleInput = titleInputRef.current;
                 if (!titleInput) return false;
@@ -1069,9 +1102,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
             },
           }),
           keymap(baseKeymap),
+          tableEditing(),
+          richViews.plugin,
         ],
       }),
       editable: () => !lockedRef.current,
+      nodeViews: richViews.nodeViews,
       handleKeyDown,
       handleClick(view, _pos, event) {
         const target = event.target as HTMLElement;
@@ -1105,8 +1141,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           if (editorViewRef.current === view) normalizeEditorListOrders(view);
         });
         persistDocument(nextState.doc);
-        const top = topBlockAt(nextState.doc, nextState.selection.from);
-        const query = top ? slashQuery(top.node.textContent) : null;
+        const query = nextState.selection.$from.parent.isTextblock && !["code_block", "toggle_title"].includes(nextState.selection.$from.parent.type.name) ? slashQuery(nextState.selection.$from.parent.textContent) : null;
         if (query === null) {
           setSlashMenuState(null);
           return;
@@ -1131,7 +1166,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       editorViewRef.current = null;
       view.destroy();
     };
-  }, [commitBlockTransaction, deleteEmptyBlock, exitEmptyListBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState]);
+  }, [commitBlockTransaction, deleteEmptyBlock, exitEmptyListBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState, workspaceId, pageId]);
 
   useEffect(() => {
     const view = editorViewRef.current;
@@ -1232,13 +1267,19 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     if (!view || !view.editable) return;
     const top = topBlockAt(view.state.doc, view.state.selection.from);
     if (!top) return;
+    const selection = view.state.selection.$from;
+    if (selection.parent.type.name === "toggle_title") return;
+    const nested = RICH_TYPES.includes(nodeTypeToBlockType(top.node)) && selection.depth > 1;
+    const current = nested ? selection.parent : top.node;
+    const position = nested ? selection.before() : top.pos;
+    if (RICH_TYPES.includes(nodeTypeToBlockType(top.node)) && !nested) return;
     const inline: ProseMirrorNode[] = [];
-    top.node.descendants(node => {
+    current.descendants(node => {
       if (node.isInline) { inline.push(node); return false; }
       if (node.isTextblock && inline.length) inline.push(stage1Schema.nodes.hard_break.create());
       return true;
     });
-    const attrs = { id: top.node.attrs.id };
+    const attrs = { id: current.attrs.id };
     let node: ProseMirrorNode;
     if (type === "bulleted_list" || type === "numbered_list") {
       node = stage1Schema.nodes[type === "bulleted_list" ? "bullet_list" : "ordered_list"].create(attrs,
@@ -1246,17 +1287,17 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     } else if (type.startsWith("heading_")) {
       node = stage1Schema.nodes.heading.create({ ...attrs, level: headingLevel(type) }, inline);
     } else if (type === "code") {
-      const text = top.node.textBetween(0, top.node.content.size, "\n", "\n");
+      const text = current.textBetween(0, current.content.size, "\n", "\n");
       node = stage1Schema.nodes.code_block.create(attrs, text ? stage1Schema.text(text) : undefined);
     } else {
       const name = type === "quote" ? "blockquote" : type;
       node = stage1Schema.nodes[name].create(attrs, inline);
     }
     const { from, to } = view.state.selection;
-    const first = top.pos + textStartOffset(node);
-    const fromOffset = view.state.doc.textBetween(top.pos + 1, from).length;
-    const toOffset = view.state.doc.textBetween(top.pos + 1, Math.min(to, top.pos + top.node.nodeSize - 1)).length;
-    const tr = view.state.tr.replaceWith(top.pos, top.pos + top.node.nodeSize, node);
+    const first = position + textStartOffset(node);
+    const fromOffset = view.state.doc.textBetween(position + 1, from).length;
+    const toOffset = view.state.doc.textBetween(position + 1, Math.min(to, position + current.nodeSize - 1)).length;
+    const tr = view.state.tr.replaceWith(position, position + current.nodeSize, node);
     tr.setSelection(TextSelection.create(tr.doc, first + Math.min(fromOffset, node.textContent.length), first + Math.min(toOffset, node.textContent.length)));
     commitBlockTransaction(view, tr);
   }, [commitBlockTransaction]);

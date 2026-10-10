@@ -26,11 +26,11 @@ export const blockInteractions = new Plugin({
           class: 'motion-editor-block',
           style: dragKey.getState(state) === node.attrs.id ? 'opacity: 0.35' : '',
         }));
-        const offset = node.isLeaf ? 0 : node.type.name.endsWith('_list') ? 3 : 1;
+        const offset = node.isTextblock ? 1 : node.type.name.endsWith('_list') ? 3 : 0;
         decorations.push(Decoration.widget(pos + offset, () => {
           const grip = document.createElement('button');
           grip.type = 'button';
-          grip.className = `motion-block-grip${node.isLeaf ? ' motion-block-grip-leaf' : ''}`;
+          grip.className = `motion-block-grip${offset === 0 ? ' motion-block-grip-leaf' : ''}`;
           grip.dataset.dragBlockId = node.attrs.id;
           grip.setAttribute('aria-label', 'Drag to move block');
           grip.title = 'Drag to move block';
@@ -116,7 +116,7 @@ export const blockInteractions = new Plugin({
         const clone = source.element.cloneNode(true) as HTMLElement;
         clone.querySelectorAll('.motion-block-grip').forEach(grip => grip.remove());
         clone.removeAttribute('data-block-id');
-        clone.className = '';
+        clone.classList.remove('motion-editor-block', 'ProseMirror-selectednode');
         content.appendChild(clone);
         preview.appendChild(content);
         indicator = owner.createElement('div');

@@ -38,6 +38,7 @@ interface RemoteProviderEntry {
 
 /** Cache of Yjs documents keyed by page block id */
 const docs = new Map<string, Y.Doc>();
+const loadingDocs = new Map<string, Promise<Y.Doc>>();
 const providers = new Map<string, RemoteProviderEntry>();
 const updateHandlers = new Map<string, (update: Uint8Array, origin: unknown) => void>();
 const workspaceDocs = new Map<string, Y.Doc>();
@@ -111,46 +112,53 @@ function notifyRoomStatus(roomName: string): void {
 
 /** Get or create a Yjs doc for a page, loading persisted state from SQLite */
 export async function getOrCreateDoc(pageId: string): Promise<Y.Doc> {
-  let doc = docs.get(pageId);
-  if (doc) return doc;
+  const pending = loadingDocs.get(pageId);
+  if (pending) return pending;
+  const existing = docs.get(pageId);
+  if (existing) return existing;
 
-  doc = new Y.Doc();
-  docs.set(pageId, doc);
+  const loading = (async () => {
+    const doc = new Y.Doc();
 
-  // Load persisted Yjs state from local SQLite
-  try {
-    const savedState = await bridge.getYjsState(pageId);
-    if (savedState && savedState.byteLength > 0) {
-      Y.applyUpdate(doc, savedState);
+    // Load persisted Yjs state from local SQLite
+    try {
+      const savedState = await bridge.getYjsState(pageId);
+      if (savedState && savedState.byteLength > 0) {
+        Y.applyUpdate(doc, savedState);
+      }
+    } catch (err) {
+      console.warn(`[Sync] Failed to load Yjs state for ${pageId}:`, err);
     }
-  } catch (err) {
-    console.warn(`[Sync] Failed to load Yjs state for ${pageId}:`, err);
-  }
 
-  // Listen for all updates (local + remote) and persist to SQLite
-  const handler = (_update: Uint8Array, _origin: unknown) => {
-    // Debounce persistence to avoid excessive writes
-    const existing = saveTimers.get(pageId);
-    if (existing) clearTimeout(existing);
+    // Listen for all updates (local + remote) and persist to SQLite
+    const handler = (_update: Uint8Array, _origin: unknown) => {
+      // Debounce persistence to avoid excessive writes
+      const existing = saveTimers.get(pageId);
+      if (existing) clearTimeout(existing);
 
-    saveTimers.set(
-      pageId,
-      setTimeout(() => {
-        saveTimers.delete(pageId);
-        const currentDoc = docs.get(pageId);
-        if (!currentDoc) return;
-        const fullState = Y.encodeStateAsUpdate(currentDoc);
-        bridge.saveYjsState(pageId, fullState).catch((err) => {
-          console.error(`[Sync] Failed to persist Yjs state for ${pageId}:`, err);
-        });
-      }, SAVE_DEBOUNCE_MS),
-    );
-  };
+      saveTimers.set(
+        pageId,
+        setTimeout(() => {
+          saveTimers.delete(pageId);
+          const currentDoc = docs.get(pageId);
+          if (!currentDoc) return;
+          const fullState = Y.encodeStateAsUpdate(currentDoc);
+          bridge.saveYjsState(pageId, fullState).catch((err) => {
+            console.error(`[Sync] Failed to persist Yjs state for ${pageId}:`, err);
+          });
+        }, SAVE_DEBOUNCE_MS),
+      );
+    };
 
-  doc.on('update', handler);
-  updateHandlers.set(pageId, handler);
+    docs.set(pageId, doc);
+    doc.on('update', handler);
+    updateHandlers.set(pageId, handler);
 
-  return doc;
+    return doc;
+  })();
+  loadingDocs.set(pageId, loading);
+  try { return await loading; }
+  finally { loadingDocs.delete(pageId); }
 }
 
 /** Get the shared XML fragment from a Yjs doc (for TipTap collaboration) */
@@ -417,6 +425,9 @@ function yMapValueToBlock(value: unknown): Block | null {
  * Call this before app close or page navigation.
  */
 export async function persistPageState(pageId: string): Promise<void> {
+  // StrictMode cleanup or navigation must wait for SQLite hydration, never save an empty cache entry.
+  const loading = loadingDocs.get(pageId);
+  if (loading) await loading;
   const doc = docs.get(pageId);
   if (!doc) return;
 
@@ -474,6 +485,8 @@ export function stopSyncLoop(): void {
 /** Persist all docs, disconnect all providers, and destroy docs */
 export async function destroyAll(): Promise<void> {
   stopSyncLoop();
+
+  await Promise.allSettled(loadingDocs.values());
 
   // Persist all pending states
   const persistPromises = Array.from(docs.keys()).map(persistPageState);

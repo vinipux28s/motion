@@ -16,7 +16,12 @@ export type BlockType =
   | 'code'
   | 'callout'
   | 'table'
-  | 'embed';
+  | 'embed'
+  | 'video' | 'audio' | 'file' | 'web_bookmark'
+  | 'table_of_contents' | 'equation' | 'button' | 'breadcrumb'
+  | 'tabs' | 'synced_block' | 'columns'
+  | 'toggle_heading_1' | 'toggle_heading_2' | 'toggle_heading_3';
+// These blocks use the same SQLite row and CRDT node persistence as text blocks.
 
 export interface Block {
   id: string;

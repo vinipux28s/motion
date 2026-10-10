@@ -28,27 +28,38 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
     localStorage.setItem('motion-remote-sync', 'false');
     const mockWindow = window as any;
     mockWindow.__editorBlocks = blocks;
+    const states = new Map<string, number[]>(JSON.parse(sessionStorage.getItem('editor-test-states') ?? '[]'));
+    const saveBlocks = () => sessionStorage.setItem('editor-test-blocks', JSON.stringify(Array.from(blocks.entries())));
     mockWindow.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       unregisterCallback: () => {},
+      convertFileSrc: () => 'https://media.example/local-upload.png',
       invoke: async (command: string, args: any = {}) => {
         if (command === 'get_workspaces') return [{ id: workspaceId, name: 'Test workspace' }];
         if (command === 'get_blocks') return Array.from(blocks.values()).filter(b => b.parent_id === (args.parentId ?? null));
         if (command === 'get_block') return blocks.get(args.id);
-        if (command === 'get_yjs_state') return null;
+        if (command === 'get_yjs_state') { await new Promise(resolve => setTimeout(resolve, 100)); return states.get(args.blockId) ?? null; }
         if (command === 'create_block') {
           // Deliberately slow IPC: focus and subsequent typing must remain immediate.
           await new Promise(resolve => setTimeout(resolve, 250));
           const block = { ...base, id: args.id ?? crypto.randomUUID(), parent_id: args.parentId, type: args.blockType, properties: args.properties, position: args.position };
           blocks.set(block.id, block);
+          saveBlocks();
           return block;
         }
         if (command === 'update_block') {
           const block = blocks.get(args.id);
           if (block) blocks.set(args.id, { ...block, type: args.blockType ?? block.type, properties: args.properties ?? block.properties, position: args.position ?? block.position });
+          saveBlocks();
           return true;
         }
-        if (command === 'delete_block') return blocks.delete(args.id);
+        if (command === 'delete_block') { const deleted = blocks.delete(args.id); saveBlocks(); return deleted; }
+        if (command === 'save_asset') return { id: 'test-asset', local_path: '/app/assets/test.png', file_name: args.fileName, content_type: args.contentType };
+        if (command === 'save_yjs_state') {
+          states.set(args.blockId, args.state);
+          sessionStorage.setItem('editor-test-states', JSON.stringify(Array.from(states.entries())));
+          return true;
+        }
         if (command === 'get_pending_syncs') return [];
         if (command.startsWith('plugin:')) return 1;
         if (command === 'save_yjs_state' || command === 'mark_synced') return null;
@@ -56,9 +67,14 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
       },
     };
   }, { type, text, empty });
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('textbox', { name: 'Page title' })).toBeVisible();
   await expect(page.locator('.motion-block-editor .ProseMirror')).toBeVisible();
+}
+
+async function insertSlashBlock(page: Page, name: string) {
+  await page.keyboard.type(`/${name}`);
+  await page.getByText(name, { exact: true }).click();
 }
 
 test('the cover and title scroll away with page content', async ({ page }) => {
@@ -75,6 +91,156 @@ test('the cover and title scroll away with page content', async ({ page }) => {
   const after = await title.boundingBox();
   expect(after!.y).toBeLessThan(before!.y - 500);
   await expect(page.locator('.motion-editor-sync-status')).toBeVisible();
+});
+
+test('slash table edits cells, adds rows and columns, and survives reload', async ({ page }) => {
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await insertSlashBlock(page, 'Table');
+  const table = page.locator('[data-rich-type=table]');
+  await expect(table.locator('tr')).toHaveCount(3);
+  await table.locator('th p').first().fill('Name');
+  await table.getByRole('button', { name: '+ Row', exact: true }).click();
+  await expect(table.locator('tr')).toHaveCount(4);
+  await table.getByRole('button', { name: '+ Column', exact: true }).click();
+  await expect(table.locator('th')).toHaveCount(4);
+  await page.evaluate(async () => { const { persistPageState } = await import('/src/lib/sync-engine.ts'); await persistPageState('test-page'); });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(table.locator('tr')).toHaveCount(4);
+  await expect(table.locator('th')).toHaveCount(4);
+  await expect(table.locator('th p').first()).toHaveText('Name');
+});
+
+for (const count of [2, 3, 4, 5]) {
+  test(`${count} columns keep Enter and slash commands inside the column`, async ({ page }) => {
+    await openEditor(page, 'paragraph', '');
+    await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+    await insertSlashBlock(page, `${count} columns`);
+    const columns = page.locator(`[data-columns='${count}']`);
+    await expect(columns.locator(':scope > [data-column]')).toHaveCount(count);
+    await page.keyboard.type('First');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Second');
+    await expect(columns.locator('[data-column]').first().locator(':scope > p')).toHaveText(['First', 'Second']);
+    await page.keyboard.press('Enter');
+    await insertSlashBlock(page, 'Table');
+    await expect(columns.locator('[data-column]').first().locator('table')).toHaveCount(1);
+    await expect(columns.locator('[data-column]')).toHaveCount(count);
+  });
+}
+
+test('toggle headings collapse editable body content; tabs switch and add panes', async ({ page }) => {
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await insertSlashBlock(page, 'Toggle heading 2');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Details');
+  const toggle = page.locator('[data-rich-type=toggle]');
+  await expect(toggle.locator('.motion-toggle-content > p')).toHaveText('Details');
+  await toggle.getByRole('button', { name: 'Collapse toggle' }).click();
+  await expect(toggle.locator('.motion-toggle-content > p')).not.toBeVisible();
+  await toggle.getByRole('button', { name: 'Expand toggle' }).click();
+  await toggle.locator('.motion-toggle-content > p').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await insertSlashBlock(page, 'Tabs');
+  const tabs = toggle.locator('[data-rich-type=tabs]');
+  await tabs.getByRole('tab', { name: 'Tab 2' }).click();
+  await page.keyboard.type('Second pane');
+  await expect(tabs.locator('[data-tab-pane="Tab 2"]')).toContainText('Second pane');
+  for (let i = 0; i < 4; i++) await tabs.getByRole('button', { name: '+ Tab', exact: true }).click();
+  await tabs.getByRole('tab', { name: 'Tab 6' }).click();
+  await page.keyboard.type('Sixth pane');
+  await expect(tabs.locator('[data-tab-pane="Tab 6"]')).toBeVisible();
+  await expect(tabs.locator('[data-tab-pane="Tab 6"]')).toContainText('Sixth pane');
+  await expect(tabs.locator('[data-tab-pane="Tab 2"]')).not.toBeVisible();
+});
+
+test('equations render LaTeX and buttons perform their configured action', async ({ page }) => {
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await insertSlashBlock(page, 'Block equation');
+  const equation = page.locator('[data-rich-type=equation]');
+  await equation.getByRole('textbox', { name: 'LaTeX equation' }).fill('x^2 + y^2 = z^2');
+  await equation.getByRole('button', { name: 'Apply equation' }).click();
+  await expect(equation.locator('.katex')).toHaveCount(1);
+  await page.locator('.motion-block-editor .ProseMirror > p').last().click();
+  await insertSlashBlock(page, 'Button');
+  const button = page.locator('[data-rich-type=button]');
+  await button.getByRole('textbox', { name: 'Button label' }).fill('Add note');
+  await button.getByRole('combobox', { name: 'Button action' }).selectOption('insert');
+  await button.getByRole('textbox', { name: 'Button destination or text' }).fill('Generated note');
+  await button.getByRole('button', { name: 'Save button' }).click();
+  await button.getByRole('button', { name: 'Add note', exact: true }).click();
+  await expect(page.locator('.motion-block-editor .ProseMirror > p').filter({ hasText: 'Generated note' })).toHaveCount(1);
+});
+
+test('media URLs, local upload, bookmarks, and website embeds persist', async ({ page }, testInfo) => {
+  await page.route('https://media.example/**', route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDVkAAAAASUVORK5CYII=', 'base64') }));
+  await page.route('https://www.youtube-nocookie.com/**', route => route.fulfill({ contentType: 'text/html', body: '<p>Video player</p>' }));
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  for (const [name, kind, url] of [['Image', 'image', 'https://media.example/image.png'], ['Video', 'video', 'https://youtu.be/abcdefghijk'], ['Audio', 'audio', 'https://media.example/audio.mp3'], ['File', 'file', 'https://media.example/report.pdf'], ['Web bookmark', 'web_bookmark', 'https://media.example/article'], ['Website embed', 'embed', 'https://media.example/site']]) {
+    await insertSlashBlock(page, name);
+    const block = page.locator(`[data-rich-type=${kind}]`);
+    await block.getByRole('textbox', { name: `${kind} URL` }).fill(url);
+    await block.getByRole('button', { name: 'Apply', exact: true }).click();
+    await page.locator('.motion-block-editor .ProseMirror > p').last().click();
+  }
+  await expect(page.locator('[data-rich-type=image] img')).toHaveAttribute('src', 'https://media.example/image.png');
+  await expect(page.locator('[data-rich-type=video] iframe')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/abcdefghijk');
+  await expect(page.locator('[data-rich-type=audio] audio')).toHaveAttribute('controls', '');
+  await expect(page.locator('[data-rich-type=file] a')).toHaveAttribute('download', 'file');
+  await expect(page.locator('[data-rich-type=web_bookmark] a')).toHaveAttribute('href', 'https://media.example/article');
+  await expect(page.locator('[data-rich-type=embed] iframe')).toHaveAttribute('src', 'https://media.example/site');
+  await page.locator('[aria-label="Upload image"]').setInputFiles({ name: 'local.png', mimeType: 'image/png', buffer: Buffer.from('image') });
+  await expect(page.locator('[data-rich-type=image] img')).toHaveAttribute('src', 'https://media.example/local-upload.png');
+  await page.evaluate(async () => { const { persistPageState } = await import('/src/lib/sync-engine.ts'); await persistPageState('test-page'); });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-rich-type=image] img')).toHaveAttribute('src', 'https://media.example/local-upload.png');
+  await expect(page.locator('[data-rich-type=embed] iframe')).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('rich-blocks.png') });
+});
+
+test('contents, breadcrumbs and synced blocks follow source headings', async ({ page }) => {
+  await openEditor(page, 'heading_1', 'Section');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await selectText(page, 7);
+  await page.keyboard.press('Enter');
+  await insertSlashBlock(page, 'Table of contents');
+  await expect(page.locator('[data-rich-type=table_of_contents]').getByRole('button', { name: 'Section', exact: true })).toBeVisible();
+  await page.locator('.motion-block-editor .ProseMirror > p').last().click();
+  await insertSlashBlock(page, 'Breadcrumb');
+  await expect(page.locator('[data-rich-type=breadcrumb]').getByRole('button', { name: 'Keyboard document' })).toBeVisible();
+  await page.locator('.motion-block-editor .ProseMirror > p').last().click();
+  await insertSlashBlock(page, 'Synced block');
+  const synced = page.locator('[data-rich-type=synced_block]');
+  await synced.getByRole('combobox', { name: 'Source page' }).selectOption('test-page');
+  await synced.getByRole('combobox', { name: 'Source block' }).selectOption('first-block');
+  await synced.getByRole('button', { name: 'Link block' }).click();
+  await expect(synced.locator('.motion-rich-body')).toContainText('Section');
+  await page.locator('.motion-block-editor .ProseMirror > h1').fill('Updated section');
+  await expect(synced.locator('.motion-rich-body')).toContainText('Updated section');
+  await expect(page.locator('[data-rich-type=table_of_contents]').getByRole('button', { name: 'Updated section', exact: true })).toBeVisible();
+});
+
+test('callout text can be formatted without replacing its container', async ({ page }) => {
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await insertSlashBlock(page, 'Callout');
+  await page.keyboard.type('Important');
+  const paragraph = page.locator('[data-callout] > div > p');
+  await paragraph.evaluate(element => {
+    const text = Array.from(element.childNodes).find(node => node.nodeType === Node.TEXT_NODE)!;
+    const range = document.createRange(); range.selectNodeContents(text);
+    window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  const toolbar = page.getByRole('toolbar', { name: 'Text formatting' });
+  await toolbar.getByRole('button', { name: 'Change block type' }).click();
+  await toolbar.getByRole('menuitemradio', { name: 'Heading 2' }).click();
+  await expect(page.locator('[data-callout] > div > h2')).toHaveText('Important');
+  await expect(page.locator('[data-callout]')).toHaveCount(1);
 });
 
 test('title Enter and end-only Down Arrow navigate to the first block; Backspace returns to title end', async ({ page }) => {
