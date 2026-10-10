@@ -161,6 +161,7 @@
 /* ── Stage 1 virtualized ProseMirror blocks ───────────────── */
 .motion-block-editor {
   caret-color: var(--color-accent);
+  scroll-padding-top: 20px;
 }
 
 .motion-unified-editor .ProseMirror {

@@ -1329,6 +1329,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         </Button>
       </div>
 
+      <div className="motion-block-editor min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
       <PageHeader
         emoji={pageProps.emoji as string | undefined}
         cover={pageProps.cover as string | undefined}
@@ -1373,7 +1374,6 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         />
       </div>
 
-      <div className="motion-block-editor flex-1 overflow-y-auto overflow-x-hidden">
         <div className="motion-unified-editor mx-auto w-full max-w-[720px] px-12 pb-24">
           <div ref={editorHostRef} />
         </div>

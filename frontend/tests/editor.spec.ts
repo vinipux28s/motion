@@ -20,7 +20,7 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
     const workspaceId = 'test-workspace';
     const pageId = 'test-page';
     const base = { workspace_id: workspaceId, created_at: '', updated_at: '', position: 0 };
-    const blocks = new Map([
+    const blocks = new Map<string, any>(JSON.parse(sessionStorage.getItem('editor-test-blocks') ?? 'null') ?? [
       [pageId, { ...base, id: pageId, parent_id: null, type: 'page', properties: JSON.stringify({ text: 'Keyboard document' }) }],
       ...(!empty ? [['first-block', { ...base, id: 'first-block', parent_id: pageId, type, properties: JSON.stringify({ text }) }]] as const : []),
     ]);
@@ -60,6 +60,22 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
   await expect(page.getByRole('textbox', { name: 'Page title' })).toBeVisible();
   await expect(page.locator('.motion-block-editor .ProseMirror')).toBeVisible();
 }
+
+test('the cover and title scroll away with page content', async ({ page }) => {
+  await page.addInitScript(() => {
+    const base = { workspace_id: 'test-workspace', position: 0, created_at: '', updated_at: '' };
+    const rows = [['test-page', { ...base, id: 'test-page', parent_id: null, type: 'page', properties: JSON.stringify({ text: 'Scroll page', cover: 'linear-gradient(135deg, #667eea, #764ba2)' }) }],
+      ...Array.from({ length: 60 }, (_, i) => [`line-${i}`, { ...base, id: `line-${i}`, parent_id: 'test-page', type: 'paragraph', position: i, properties: JSON.stringify({ text: `Line ${i}` }) }])];
+    sessionStorage.setItem('editor-test-blocks', JSON.stringify(rows));
+  });
+  await openEditor(page);
+  const title = page.getByRole('textbox', { name: 'Page title' });
+  const before = await title.boundingBox();
+  await page.locator('.motion-block-editor').evaluate(element => { element.scrollTop = 600; });
+  const after = await title.boundingBox();
+  expect(after!.y).toBeLessThan(before!.y - 500);
+  await expect(page.locator('.motion-editor-sync-status')).toBeVisible();
+});
 
 test('title Enter and end-only Down Arrow navigate to the first block; Backspace returns to title end', async ({ page }) => {
   await openEditor(page);
