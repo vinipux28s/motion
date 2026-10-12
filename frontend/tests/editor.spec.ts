@@ -77,6 +77,135 @@ async function insertSlashBlock(page: Page, name: string) {
   await page.getByText(name, { exact: true }).click();
 }
 
+test('slash arrows follow every visible row, including the three items after Heading 3', async ({ page }) => {
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await page.keyboard.type('/');
+  const list = page.getByRole('listbox', { name: 'Insert block' });
+  const labels = await list.getByRole('option').allTextContents();
+  expect(labels.slice(4, 7).map(label => label.trim())).toEqual([
+    expect.stringContaining('Table'), expect.stringContaining('Callout'), expect.stringContaining('Toggle List'),
+  ]);
+  for (let i = 0; i < labels.length; i++) {
+    await expect(list.getByRole('option', { selected: true })).toHaveText(labels[i]);
+    await page.keyboard.press('ArrowDown');
+  }
+  await expect(list.getByRole('option', { selected: true })).toHaveText(labels[0]);
+  await page.keyboard.press('ArrowUp');
+  await expect(list.getByRole('option', { selected: true })).toHaveText(labels[labels.length - 1]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('/');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-rich-type=table] tr')).toHaveCount(3);
+});
+
+test('six dots open searchable block actions; duplicate and delete persist', async ({ page }, testInfo) => {
+  await openEditor(page);
+  const editor = page.locator('.motion-block-editor .ProseMirror');
+  const paragraph = editor.locator(':scope > p').first();
+  await paragraph.hover();
+  await paragraph.getByRole('button', { name: 'Block actions' }).click();
+  const menu = page.getByRole('menu', { name: 'Block actions', exact: true });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('textbox', { name: 'Search block actions' })).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath('block-context-menu.png') });
+  await menu.getByRole('textbox', { name: 'Search block actions' }).fill('dup');
+  await expect(menu.getByRole('menuitem', { name: 'Delete', exact: true })).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(editor.locator(':scope > p')).toHaveText(['Hello world', 'Hello world']);
+  await expect.poll(() => page.evaluate(() => Array.from((window as any).__editorBlocks.values()).filter((b: any) => b.parent_id === 'test-page').length)).toBe(2);
+  const copy = editor.locator(':scope > p').last();
+  await copy.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await expect(editor.locator(':scope > p')).toHaveText(['Hello world']);
+});
+
+test('table right click uses the clicked cell and nested tables keep their columns', async ({ page }) => {
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await insertSlashBlock(page, '2 columns');
+  await insertSlashBlock(page, 'Table');
+  const table = page.locator('[data-columns] [data-rich-type=table]');
+  await expect(table.locator('.motion-block-controls')).toHaveCount(0);
+  await table.locator('tr').nth(2).locator('td').nth(1).locator('p').fill('Target');
+  await table.locator('tr').nth(2).locator('td').nth(1).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Insert row above' }).click();
+  await expect(table.locator('tr')).toHaveCount(4);
+  await expect(table.locator('tr').nth(3).locator('td').nth(1)).toHaveText('Target');
+  await table.locator('tr').nth(3).locator('td').nth(1).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete column', exact: true }).click();
+  await expect(table.locator('th')).toHaveCount(2);
+  await expect(page.locator('[data-columns] > [data-column]')).toHaveCount(2);
+});
+
+test('handle keyboard access and Escape restore editing; dragging does not open actions', async ({ page }) => {
+  await openEditor(page);
+  const editor = page.locator('.motion-block-editor .ProseMirror');
+  const grip = editor.locator('.motion-block-grip').first();
+  await grip.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu', { name: 'Block actions', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeFocused();
+  await expect(page.getByRole('menu', { name: 'Block actions', exact: true })).toHaveCount(0);
+});
+
+test('block actions convert, color and reorder the chosen block; copied links focus it', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { (window as any).__copiedBlockLink = text; } } }));
+  await openEditor(page);
+  const editor = page.locator('.motion-block-editor .ProseMirror');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await selectText(page, 11);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Second');
+  const menu = page.getByRole('menu', { name: 'Block actions', exact: true });
+  const first = editor.locator(':scope > p').first();
+  await first.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Turn into', exact: true }).hover();
+  console.log('submenu', await page.getByRole('menu', { name: 'Turn into', exact: true }).evaluate(el => { const rect=el.getBoundingClientRect(); const css=getComputedStyle(el); const hit=document.elementFromPoint(rect.left+30,rect.top+120); return {rect:rect.toJSON(),pointer:css.pointerEvents,z:css.zIndex,hit:hit?.outerHTML.slice(0,200),focused:document.activeElement?.outerHTML.slice(0,100)}; }));
+  await page.getByRole('menu', { name: 'Turn into', exact: true }).getByRole('menuitem', { name: 'Heading 2', exact: true }).click();
+  const heading = editor.locator(':scope > h2');
+  await expect(heading).toHaveText('Hello world');
+  await heading.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Color', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Blue text', exact: true }).click();
+  await expect(heading).toHaveCSS('color', 'rgb(87, 155, 215)');
+  await heading.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Move down', exact: true }).click();
+  await expect(editor.locator(':scope > *')).toHaveText(['Second', 'Hello world']);
+  await heading.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Copy link to block', exact: true }).click();
+  const link = await page.evaluate(() => (window as any).__copiedBlockLink);
+  expect(link).toBe('motion://page/test-page?block=first-block');
+  await page.evaluate(async (url) => {
+    const { queueLinkedBlockFocus } = await import('/src/lib/editor-block-menu.ts');
+    queueLinkedBlockFocus(url, 'test-page');
+  }, link);
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('X');
+  await expect(heading).toHaveText('XHello world');
+});
+
+test('locked blocks keep copy actions and disable mutations; menus fit the narrow desktop', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await openEditor(page);
+  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await page.locator('.motion-block-editor .ProseMirror > p').click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Block actions', exact: true });
+  await expect(menu.getByRole('menuitem', { name: 'Duplicate', exact: true })).toHaveAttribute('data-disabled', '');
+  await expect(menu.getByRole('menuitem', { name: 'Delete', exact: true })).toHaveAttribute('data-disabled', '');
+  await expect(menu.getByRole('menuitem', { name: 'Copy link to block', exact: true })).not.toHaveAttribute('data-disabled', '');
+  const bounds = await menu.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.y).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(800);
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(600);
+  await page.screenshot({ path: testInfo.outputPath('block-context-narrow.png') });
+});
+
 test('the cover and title scroll away with page content', async ({ page }) => {
   await page.addInitScript(() => {
     const base = { workspace_id: 'test-workspace', position: 0, created_at: '', updated_at: '' };
@@ -100,9 +229,11 @@ test('slash table edits cells, adds rows and columns, and survives reload', asyn
   const table = page.locator('[data-rich-type=table]');
   await expect(table.locator('tr')).toHaveCount(3);
   await table.locator('th p').first().fill('Name');
-  await table.getByRole('button', { name: '+ Row', exact: true }).click();
+  await table.locator('th').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Insert row below', exact: true }).click();
   await expect(table.locator('tr')).toHaveCount(4);
-  await table.getByRole('button', { name: '+ Column', exact: true }).click();
+  await table.locator('th').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Insert column right', exact: true }).click();
   await expect(table.locator('th')).toHaveCount(4);
   await page.evaluate(async () => { const { persistPageState } = await import('/src/lib/sync-engine.ts'); await persistPageState('test-page'); });
   await page.reload({ waitUntil: 'domcontentloaded' });

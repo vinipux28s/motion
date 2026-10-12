@@ -13,6 +13,8 @@ import { ArrowLeft, ArrowRight, ChevronRight, FileText } from "lucide-react";
 import { SlashMenu, type SlashMenuRef } from "./SlashMenu";
 import { PageHeader } from "./PageHeader";
 import { EditorSyncStatus } from "./EditorSyncStatus";
+import { BlockContextMenu } from "./BlockContextMenu";
+import { BLOCK_MENU_EVENT, BLOCK_FOCUS_EVENT, focusLinkedBlock, type BlockMenuRequest } from "@/lib/editor-block-menu";
 import { EditorFormatToolbar, type InlineMark, type FormatState, type TextBlockType } from "./EditorFormatToolbar";
 import { richNodes, richBlockType, createRichNode, RICH_TYPES, RICH_SLASH_ITEMS } from "@/lib/editor-rich-schema";
 import { createRichViews } from "@/lib/editor-rich-node-views";
@@ -265,7 +267,9 @@ const nodes: Record<string, NodeSpec> = {
 };
 
 const stage1Schema = new Schema({
-  nodes,
+  nodes: Object.fromEntries(Object.entries(nodes).map(([name, spec]) => [name, spec.group?.split(" ").includes("block")
+    ? { ...spec, attrs: { ...spec.attrs, blockColor: { default: null }, blockBackground: { default: null } } }
+    : spec])),
   marks: basicSchema.spec.marks
     .append({
       underline: {
@@ -605,6 +609,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const pageHistory = usePageHistory();
   const editorHostRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const blockMenuRef = useRef<BlockMenuRequest | null>(null);
+  const [blockMenu, setBlockMenu] = useState<BlockMenuRequest | null>(null);
   const editorViewRef = useRef<EditorView | null>(null);
   const slashMenuRef = useRef<SlashMenuRef>(null);
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -749,8 +755,33 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   }, [persistNode]);
 
   const updateFormatState = useCallback((view: EditorView) => {
-    requestAnimationFrame(() => setFormatState(bubbleState(view)));
+    requestAnimationFrame(() => setFormatState(blockMenuRef.current ? EMPTY_BUBBLE_STATE : bubbleState(view)));
   }, []);
+
+  const closeBlockMenu = useCallback(() => {
+    blockMenuRef.current = null;
+    setBlockMenu(null);
+  }, []);
+
+  useEffect(() => {
+    const host = editorHostRef.current;
+    if (!host) return;
+    const open = (event: Event) => {
+      const request = (event as CustomEvent<BlockMenuRequest>).detail;
+      blockMenuRef.current = request;
+      setBlockMenu(request);
+      setSlashMenuState(null);
+      setFormatState(EMPTY_BUBBLE_STATE);
+    };
+    host.addEventListener(BLOCK_MENU_EVENT, open);
+    const focus = () => { if (editorViewRef.current) focusLinkedBlock(editorViewRef.current, pageId); };
+    window.addEventListener(BLOCK_FOCUS_EVENT, focus);
+    return () => {
+      host.removeEventListener(BLOCK_MENU_EVENT, open);
+      window.removeEventListener(BLOCK_FOCUS_EVENT, focus);
+      closeBlockMenu();
+    };
+  }, [pageDoc, pageId, closeBlockMenu, setSlashMenuState]);
 
   const commitBlockTransaction = useCallback((view: EditorView, tr: Transaction) => {
     const yDoc = pageDocRef.current;
@@ -1132,13 +1163,27 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         return false;
       },
       dispatchTransaction(transaction) {
+        if (transaction.docChanged && (!remoteSyncEnabled || remoteInitialSyncDone)) {
+          const ids = new Set<string>();
+          let needsIdentity = false;
+          transaction.doc.forEach(node => {
+            const id = node.attrs.id;
+            if (!id || ids.has(id)) needsIdentity = true;
+            if (id) ids.add(id);
+          });
+          if (needsIdentity) {
+            commitBlockTransaction(view, transaction);
+            return;
+          }
+        }
+        if (transaction.docChanged && blockMenuRef.current) closeBlockMenu();
         const nextState = view.state.apply(transaction);
         view.updateState(nextState);
         updateFormatState(view);
         if (!transaction.docChanged) return;
 
         requestAnimationFrame(() => {
-          if (editorViewRef.current === view) normalizeEditorListOrders(view);
+          if (editorViewRef.current === view) { normalizeEditorListOrders(view); focusLinkedBlock(view, pageId); }
         });
         persistDocument(nextState.doc);
         const query = nextState.selection.$from.parent.isTextblock && !["code_block", "toggle_title"].includes(nextState.selection.$from.parent.type.name) ? slashQuery(nextState.selection.$from.parent.textContent) : null;
@@ -1159,6 +1204,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     });
 
     editorViewRef.current = view;
+    focusLinkedBlock(view, pageId);
     requestAnimationFrame(() => {
       if (editorViewRef.current === view) normalizeEditorListOrders(view);
     });
@@ -1166,7 +1212,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       editorViewRef.current = null;
       view.destroy();
     };
-  }, [commitBlockTransaction, deleteEmptyBlock, exitEmptyListBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState, workspaceId, pageId]);
+  }, [closeBlockMenu, commitBlockTransaction, deleteEmptyBlock, exitEmptyListBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState, workspaceId, pageId]);
 
   useEffect(() => {
     const view = editorViewRef.current;
@@ -1279,7 +1325,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       if (node.isTextblock && inline.length) inline.push(stage1Schema.nodes.hard_break.create());
       return true;
     });
-    const attrs = { id: current.attrs.id };
+    const attrs = { ...current.attrs };
     let node: ProseMirrorNode;
     if (type === "bulleted_list" || type === "numbered_list") {
       node = stage1Schema.nodes[type === "bulleted_list" ? "bullet_list" : "ordered_list"].create(attrs,
@@ -1421,6 +1467,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       </div>
 
       <EditorSyncStatus pageId={pageId} workspaceId={workspaceId} enabled={remoteSyncEnabled} />
+
+      {blockMenu && editorViewRef.current && (
+        <BlockContextMenu key={`${blockMenu.blockId}:${blockMenu.pos}`} view={editorViewRef.current} request={blockMenu}
+          pageId={pageId} updatedAt={blocks.get(blockMenu.blockId)?.updated_at}
+          onClose={closeBlockMenu} onTransaction={commitBlockTransaction} onTurnInto={changeBlockType} />
+      )}
 
       {slashState && (
         <SlashMenu

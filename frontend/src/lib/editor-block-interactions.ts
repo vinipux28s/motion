@@ -1,5 +1,6 @@
 import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
+import { openBlockMenu } from './editor-block-menu';
 
 function blocks(view: EditorView) {
   const result: { id: string; pos: number; size: number; element: HTMLElement }[] = [];
@@ -21,6 +22,14 @@ export const blockInteractions = new Plugin({
   props: {
     decorations(state) {
       const decorations: Decoration[] = [];
+      state.doc.descendants((node, pos) => {
+        if (!node.isBlock) return;
+        const color = /^#[\da-f]{6}$/i.test(node.attrs.blockColor ?? '') ? node.attrs.blockColor : null;
+        const background = /^#[\da-f]{6}$/i.test(node.attrs.blockBackground ?? '') ? node.attrs.blockBackground : null;
+        if (color || background) decorations.push(Decoration.node(pos, pos + node.nodeSize, {
+          style: `${color ? `color:${color};` : ''}${background ? `background-color:${background}40;` : ''}`,
+        }));
+      });
       state.doc.forEach((node, pos) => {
         decorations.push(Decoration.node(pos, pos + node.nodeSize, {
           class: 'motion-editor-block',
@@ -32,15 +41,16 @@ export const blockInteractions = new Plugin({
           grip.type = 'button';
           grip.className = `motion-block-grip${offset === 0 ? ' motion-block-grip-leaf' : ''}`;
           grip.dataset.dragBlockId = node.attrs.id;
-          grip.setAttribute('aria-label', 'Drag to move block');
-          grip.title = 'Drag to move block';
-          grip.tabIndex = -1;
+          grip.setAttribute('aria-label', 'Block actions');
+          grip.setAttribute('aria-haspopup', 'menu');
+          grip.title = 'Click for actions, drag to move';
+          grip.tabIndex = 0;
           grip.innerHTML = '<svg width="12" height="18" viewBox="0 0 12 18" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.2"/><circle cx="9" cy="3" r="1.2"/><circle cx="3" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="3" cy="15" r="1.2"/><circle cx="9" cy="15" r="1.2"/></svg>';
           return grip;
         }, {
           key: `grip-${node.attrs.id ?? pos}-${node.type.name}`,
           side: -1, ignoreSelection: true,
-          stopEvent: event => ['mousedown', 'pointerdown', 'click'].includes(event.type),
+          stopEvent: event => ['mousedown', 'pointerdown', 'click', 'keydown', 'keypress', 'keyup'].includes(event.type),
         }));
       });
       return DecorationSet.create(state.doc, decorations);
@@ -56,6 +66,7 @@ export const blockInteractions = new Plugin({
     let boundary: number | null = null;
     let frame = 0;
     let destroyed = false;
+    let suppressClick = false;
     const owner = view.dom.ownerDocument;
     const scrollArea = view.dom.closest('.motion-block-editor');
 
@@ -136,6 +147,7 @@ export const blockInteractions = new Plugin({
       const source = blocks(view).find(row => row.id === sourceId);
       const target = boundary;
       const wasDragging = !!preview;
+      suppressClick = wasDragging;
       cleanup();
       if (!wasDragging || !source || target === null || !view.editable || (target >= source.pos && target <= source.pos + source.size)) return;
       const node = view.state.doc.nodeAt(source.pos)!;
@@ -147,7 +159,7 @@ export const blockInteractions = new Plugin({
     }
 
     function cancel(event: KeyboardEvent) {
-      if (event.key === 'Escape' && sourceId) { event.preventDefault(); event.stopPropagation(); cleanup(); }
+      if (event.key === 'Escape' && sourceId) { event.preventDefault(); event.stopPropagation(); suppressClick = true; cleanup(); }
     }
 
     function down(event: PointerEvent) {
@@ -155,6 +167,7 @@ export const blockInteractions = new Plugin({
       if (!grip || !view.editable || event.button !== 0) return;
       event.preventDefault();
       cleanup();
+      suppressClick = false;
       sourceId = grip.dataset.dragBlockId ?? null;
       pointerId = event.pointerId;
       start = pointer = { x: event.clientX, y: event.clientY };
@@ -165,7 +178,32 @@ export const blockInteractions = new Plugin({
       owner.defaultView?.addEventListener('blur', cleanup);
     }
 
+    function click(event: MouseEvent) {
+      const grip = (event.target as Element).closest<HTMLElement>('.motion-block-grip');
+      if (!grip) return;
+      event.preventDefault();
+      if (suppressClick && event.detail > 0) { suppressClick = false; return; }
+      suppressClick = false;
+      const rect = grip.getBoundingClientRect();
+      openBlockMenu(view, { x: rect.right + 6, y: rect.top }, grip.dataset.dragBlockId);
+    }
+
+    function contextmenu(event: MouseEvent) {
+      const target = event.target as HTMLElement;
+      if (target.closest('input, textarea, select, .motion-block-controls')) return;
+      event.preventDefault();
+      const grip = target.closest<HTMLElement>('.motion-block-grip');
+      openBlockMenu(view, { x: event.clientX, y: event.clientY }, grip?.dataset.dragBlockId, target.closest<HTMLElement>('td, th'));
+    }
+
     view.dom.addEventListener('pointerdown', down);
-    return { destroy() { destroyed = true; cleanup(); view.dom.removeEventListener('pointerdown', down); } };
+    view.dom.addEventListener('click', click);
+    view.dom.addEventListener('contextmenu', contextmenu);
+    return { destroy() {
+      destroyed = true; cleanup();
+      view.dom.removeEventListener('pointerdown', down);
+      view.dom.removeEventListener('click', click);
+      view.dom.removeEventListener('contextmenu', contextmenu);
+    } };
   },
 });

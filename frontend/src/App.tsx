@@ -14,6 +14,7 @@ import { useWorkspaceStore } from './stores/workspace-store';
 import { useUIStore } from './stores/ui-store';
 import { useTabStore } from './stores/tab-store';
 import { connectWorkspaceTree, startSyncLoop, stopSyncLoop } from './lib/sync-engine';
+import { queueLinkedBlockFocus } from './lib/editor-block-menu';
 import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
 import { useLocalStorage } from './hooks/use-local-storage';
 import {
@@ -93,6 +94,7 @@ function AppLayout() {
         const match = raw.match(/motion:\/\/page\/([a-zA-Z0-9-]+)/);
         if (match?.[1]) {
           const pageId = match[1];
+          queueLinkedBlockFocus(raw, pageId);
           useBlockStore.getState().setActivePageId(pageId);
         }
       } catch { /* ignore malformed deep links */ }

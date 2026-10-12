@@ -9,6 +9,7 @@ import {
   useCallback,
   useRef,
   useLayoutEffect,
+  useMemo,
   forwardRef,
   useImperativeHandle,
 } from "react";
@@ -88,6 +89,20 @@ interface SlashMenuProps {
 
 export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
   ({ items, command, clientRect }, ref) => {
+    // Keyboard navigation and rendering must use the same grouped sequence.
+    const groups = useMemo(() => {
+      const grouped: { name: string; items: (SlashCommandItem & { flatIndex: number })[] }[] = [];
+      for (const item of items) {
+        let group = grouped.find(group => group.name === item.group);
+        if (!group) { group = { name: item.group, items: [] }; grouped.push(group); }
+        group.items.push({ ...item, flatIndex: 0 });
+      }
+      let index = 0;
+      grouped.forEach(group => group.items.forEach(item => { item.flatIndex = index++; }));
+      return grouped;
+    }, [items]);
+    const orderedItems = useMemo(() => groups.flatMap(group => group.items), [groups]);
+    const itemsKey = orderedItems.map(item => item.title).join('\0');
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [hoveredItem, setHoveredItem] = useState<SlashCommandItem | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -99,14 +114,14 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
     // Reset selection when items change
     useEffect(() => {
       setSelectedIndex(0);
-    }, [items]);
+    }, [itemsKey]);
 
     // Track hovered item for preview
     useEffect(() => {
-      if (items[selectedIndex]) {
-        setHoveredItem(items[selectedIndex]);
+      if (orderedItems[selectedIndex]) {
+        setHoveredItem(orderedItems[selectedIndex]);
       }
-    }, [selectedIndex, items]);
+    }, [selectedIndex, orderedItems]);
 
     // Position the menu relative to the cursor (recalculates on scroll too)
     useLayoutEffect(() => {
@@ -128,7 +143,7 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
             ? rect.top - menuHeight - 8
             : top;
 
-        setPosition({ top: clampedTop, left: Math.max(8, clampedLeft) });
+        setPosition({ top: Math.max(8, clampedTop), left: Math.max(8, clampedLeft) });
       };
 
       updatePosition();
@@ -157,10 +172,10 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
 
     const selectItem = useCallback(
       (index: number) => {
-        const item = items[index];
+        const item = orderedItems[index];
         if (item) command(item);
       },
-      [items, command],
+      [orderedItems, command],
     );
 
     useImperativeHandle(ref, () => ({
@@ -202,19 +217,6 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
       );
     }
 
-    // Group items by their group field
-    const groups: { name: string; items: (SlashCommandItem & { flatIndex: number })[] }[] = [];
-    let flatIndex = 0;
-    for (const item of items) {
-      let group = groups.find((g) => g.name === item.group);
-      if (!group) {
-        group = { name: item.group, items: [] };
-        groups.push(group);
-      }
-      group.items.push({ ...item, flatIndex });
-      flatIndex++;
-    }
-
     return createPortal(
       <div
         className="fixed z-[9999] flex gap-0"
@@ -223,9 +225,10 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
         {/* Command list */}
         <div
           ref={menuRef}
-          className="w-[280px] max-h-[380px] overflow-y-auto overflow-x-hidden
-                     rounded-l-xl border border-r-0 border-[var(--color-border)]
-                     bg-[var(--color-surface-elevated)] shadow-lg backdrop-blur-xl py-1"
+          role="listbox"
+          aria-label="Insert block"
+          className={cn("w-[280px] max-h-[380px] overflow-y-auto overflow-x-hidden border border-[var(--color-border)] bg-[var(--color-surface-elevated)] shadow-lg py-1",
+            hoveredItem?.preview ? "rounded-l-xl border-r-0" : "rounded-xl")}
         >
           {groups.map((group) => (
             <div key={group.name}>
@@ -238,6 +241,8 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
                 <button
                   key={item.title}
                   data-slash-index={item.flatIndex}
+                  role="option"
+                  aria-selected={item.flatIndex === selectedIndex}
                   className={cn(
                     "flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-75 cursor-pointer",
                     item.flatIndex === selectedIndex

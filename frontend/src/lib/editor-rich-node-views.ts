@@ -1,7 +1,6 @@
 import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, Selection, type Transaction } from '@tiptap/pm/state';
 import { type EditorView, type NodeView, type NodeViewConstructor } from '@tiptap/pm/view';
-import { addRowAfter, addColumnAfter, deleteRow, deleteColumn, isInTable } from '@tiptap/pm/tables';
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import katex from 'katex';
@@ -109,19 +108,11 @@ export function createRichViews(workspaceId: string, pageId: string, commit: (vi
       view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs }));
     };
     const error = (text: string) => { message.textContent = text; };
-    const runTable = (command: typeof addRowAfter) => {
-      const pos = getPos();
-      if (pos === undefined || !view.editable) return;
-      if (!isInTable(view.state)) view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(pos + 4))));
-      command(view.state, tr => commit(view, tr));
-    };
-
     if (node.type.name === 'table') {
       const table = element('table');
       contentDOM = element('tbody');
       table.appendChild(contentDOM);
-      controls.append(controlButton('+ Row', () => runTable(addRowAfter)), controlButton('+ Column', () => runTable(addColumnAfter)), controlButton('Remove row', () => runTable(deleteRow)), controlButton('Remove column', () => runTable(deleteColumn)));
-      dom.append(controls, table);
+      dom.appendChild(table);
     } else if (node.type.name === 'toggle') {
       contentDOM = element('div', 'motion-toggle-content');
       dom.append(controls, contentDOM);

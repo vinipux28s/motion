@@ -22,7 +22,7 @@ const BLOCK_TYPES: { type: TextBlockType; label: string; symbol: string }[] = [
   { type: 'quote', label: 'Quote', symbol: '❞' },
   { type: 'code', label: 'Code Block', symbol: '</>' },
 ];
-const COLORS = [
+export const COLORS = [
   { name: 'Default', color: null }, { name: 'Gray', color: '#999995' },
   { name: 'Brown', color: '#b58a6b' }, { name: 'Orange', color: '#df9455' },
   { name: 'Yellow', color: '#c5a351' }, { name: 'Green', color: '#5caa83' },
