@@ -1,165 +1,67 @@
-import { useCallback, useRef } from "react";
-import { X, FileText, PanelLeftOpen, PanelLeftClose } from "lucide-react";
-import { useTabStore, type Tab } from "@/stores/tab-store";
-import { useBlockStore } from "@/stores/block-store";
-import { useWorkspaceStore } from "@/stores/workspace-store";
-import { useUIStore } from "@/stores/ui-store";
-import { cn } from "@/lib/utils";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { Kbd } from "@/components/ui/kbd";
+import { useCallback, useEffect, useRef } from 'react';
+import { X, FileText, PanelLeftOpen, PanelLeftClose, ChevronDown } from 'lucide-react';
+import { useTabStore, type Tab } from '@/stores/tab-store';
+import { useBlockStore } from '@/stores/block-store';
+import { useWorkspaceStore } from '@/stores/workspace-store';
+import { useUIStore } from '@/stores/ui-store';
+import { useShortcutStore, formatBinding } from '@/stores/shortcut-store';
+import { useMediaQuery } from '@/hooks/use-media-query';
+import { cn } from '@/lib/utils';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from './ui/context-menu';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from './ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 
 export function TabBar() {
-  const tabs = useTabStore((s) => s.tabs);
-  const activeTabId = useTabStore((s) => s.activeTabId);
-  const setActiveTab = useTabStore((s) => s.setActiveTab);
-  const closeTab = useTabStore((s) => s.closeTab);
-  const closeOtherTabs = useTabStore((s) => s.closeOtherTabs);
-  const closeAllTabs = useTabStore((s) => s.closeAllTabs);
-  const openPage = useBlockStore((s) => s.openPage);
-  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
-
-  const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
-  const toggleSidebar = useUIStore((s) => s.toggleSidebar);
-  const setSidebarHovered = useUIStore((s) => s.setSidebarHovered);
-
+  const { tabs, activeTabId, setActiveTab, closeTab, closeOtherTabs, closeAllTabs } = useTabStore();
+  const openPage = useBlockStore(s => s.openPage);
+  const workspaceId = useWorkspaceStore(s => s.activeWorkspaceId);
+  const collapsed = useUIStore(s => s.sidebarCollapsed);
+  const overlay = useUIStore(s => s.sidebarOverlayOpen);
+  const toggleSidebar = useUIStore(s => s.toggleSidebar);
+  const shortcut = useShortcutStore(s => s.shortcuts.find(item => item.id === 'toggleSidebar')?.binding);
+  const narrow = useMediaQuery('(max-width: 999px)');
+  const hidden = narrow ? !overlay : collapsed;
   const scrollRef = useRef<HTMLDivElement>(null);
-
-  const handleTabClick = useCallback(
-    (tab: Tab) => {
-      setActiveTab(tab.id);
-      if (activeWorkspaceId) {
-        openPage(activeWorkspaceId, tab.pageId);
-      }
-    },
-    [setActiveTab, openPage, activeWorkspaceId],
-  );
-
-  const handleCloseTab = useCallback(
-    (e: React.MouseEvent, tab: Tab) => {
-      e.stopPropagation();
-      closeTab(tab.id);
-      const state = useTabStore.getState();
-      if (state.activeTabId) {
-        const nextTab = state.tabs.find((t) => t.id === state.activeTabId);
-        if (nextTab && activeWorkspaceId) {
-          openPage(activeWorkspaceId, nextTab.pageId);
-        }
-      }
-    },
-    [closeTab, openPage, activeWorkspaceId],
-  );
-
-  const handleMiddleClick = useCallback(
-    (e: React.MouseEvent, tab: Tab) => {
-      if (e.button === 1) {
-        e.preventDefault();
-        handleCloseTab(e, tab);
-      }
-    },
-    [handleCloseTab],
-  );
-
+  const activate = useCallback((tab: Tab) => {
+    setActiveTab(tab.id);
+    if (workspaceId) void openPage(workspaceId, tab.pageId);
+  }, [openPage, setActiveTab, workspaceId]);
+  const syncActive = () => {
+    const state = useTabStore.getState();
+    const next = state.tabs.find(tab => tab.id === state.activeTabId);
+    if (next) activate(next);
+    else useBlockStore.getState().setActivePageId(null);
+  };
+  const close = (id: string) => { closeTab(id); syncActive(); };
+  useEffect(() => {
+    scrollRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeTabId, tabs.length]);
   return (
-    <div
-      className="flex items-end h-10 bg-[var(--color-bg-secondary)] shrink-0 select-none"
-      data-tauri-drag-region
-    >
-      {/* ── Sidebar toggle ─────────── */}
-      <div className="flex items-center h-full px-1.5 shrink-0">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              onClick={toggleSidebar}
-              onMouseEnter={() => {
-                if (sidebarCollapsed) setSidebarHovered(true);
-              }}
-              className="rounded-md p-1.5
-                         text-[var(--color-text-tertiary)]
-                         hover:bg-[var(--color-surface)] hover:text-[var(--color-text-secondary)]
-                         transition-colors duration-100"
-            >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen size={16} />
-              ) : (
-                <PanelLeftClose size={16} />
-              )}
+    <div className="studio-tabbar flex h-11 min-w-0 items-center bg-[var(--color-bg-secondary)] border-b border-[var(--color-border-subtle)] shrink-0" data-tauri-drag-region>
+      <Tooltip><TooltipTrigger asChild>
+        <button data-sidebar-toggle aria-label={hidden ? 'Show sidebar' : 'Hide sidebar'} aria-expanded={!hidden} onClick={toggleSidebar} className="studio-icon-button mx-2 shrink-0">{hidden ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button>
+      </TooltipTrigger><TooltipContent>{hidden ? 'Show' : 'Hide'} sidebar {shortcut && formatBinding(shortcut)}</TooltipContent></Tooltip>
+      <div ref={scrollRef} role="tablist" aria-label="Open documents" className="flex flex-1 min-w-0 h-full overflow-x-auto gap-1 py-1" onKeyDown={event => {
+        const index = tabs.findIndex(tab => tab.id === activeTabId);
+        const next = event.key === 'ArrowRight' ? tabs[(index + 1) % tabs.length] : event.key === 'ArrowLeft' ? tabs[(index - 1 + tabs.length) % tabs.length] : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : undefined;
+        if (next) { event.preventDefault(); activate(next); requestAnimationFrame(() => scrollRef.current?.querySelector<HTMLElement>(`[data-tab-id="${next.id}"]`)?.focus()); }
+      }}>
+        {tabs.map(tab => <ContextMenu key={tab.id}><ContextMenuTrigger asChild>
+          <div className={cn('studio-tab group flex shrink-0 items-center rounded-md min-w-[140px] max-w-[230px]', tab.id === activeTabId && 'is-active')} onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(tab.id); } }}>
+            <button role="tab" data-tab-id={tab.id} aria-selected={tab.id === activeTabId} tabIndex={tab.id === activeTabId ? 0 : -1} title={tab.title} onClick={() => activate(tab)} className="flex min-w-0 flex-1 items-center gap-2 h-8 pl-3 text-[13px]">
+              {tab.emoji ? <span aria-hidden="true">{tab.emoji}</span> : <FileText size={14} className="shrink-0" />}<span className="truncate">{tab.title}</span>
             </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            <span>{sidebarCollapsed ? "Show" : "Hide"} sidebar</span>
-            <Kbd className="ml-2">⌘.</Kbd>
-          </TooltipContent>
-        </Tooltip>
+            <button aria-label={`Close ${tab.title}`} onClick={() => close(tab.id)} className="studio-tab-close p-1 mx-1 rounded opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"><X size={13} /></button>
+          </div>
+        </ContextMenuTrigger><ContextMenuContent>
+          <ContextMenuItem onClick={() => close(tab.id)}>Close</ContextMenuItem>
+          <ContextMenuItem onClick={() => { closeOtherTabs(tab.id); syncActive(); }}>Close others</ContextMenuItem>
+          <ContextMenuSeparator /><ContextMenuItem onClick={() => { closeAllTabs(); syncActive(); }}>Close all</ContextMenuItem>
+        </ContextMenuContent></ContextMenu>)}
       </div>
-
-      {/* ── Tabs ─────────── */}
-      <div
-        ref={scrollRef}
-        className="flex-1 flex items-end overflow-x-auto scrollbar-none gap-px"
-      >
-        {tabs.map((tab) => {
-          const isActive = tab.id === activeTabId;
-          return (
-            <ContextMenu key={tab.id}>
-              <ContextMenuTrigger asChild>
-                <button
-                  onClick={() => handleTabClick(tab)}
-                  onMouseDown={(e) => handleMiddleClick(e, tab)}
-                  className={cn(
-                    "group relative flex items-center gap-2 px-3.5 h-9 min-w-[140px] max-w-[220px]",
-                    "text-[13px] rounded-t-lg transition-colors duration-75 cursor-pointer",
-                    isActive
-                      ? "bg-[var(--color-bg)] text-[var(--color-text)] shadow-[0_-1px_3px_rgba(0,0,0,0.06)]"
-                      : "text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]/60 hover:text-[var(--color-text-secondary)]",
-                  )}
-                >
-                  {tab.emoji ? (
-                    <span className="shrink-0 text-sm leading-none">{tab.emoji}</span>
-                  ) : (
-                    <FileText size={13} className="shrink-0 text-[var(--color-text-muted)]" />
-                  )}
-                  <span className="flex-1 truncate text-left font-medium">{tab.title}</span>
-                  {tabs.length > 1 && (
-                    <span
-                      onClick={(e) => handleCloseTab(e, tab)}
-                      className={cn(
-                        "shrink-0 rounded-md p-0.5 transition-colors",
-                        isActive || "opacity-0 group-hover:opacity-100",
-                        "hover:bg-[var(--color-border)]",
-                      )}
-                    >
-                      <X size={13} />
-                    </span>
-                  )}
-                </button>
-              </ContextMenuTrigger>
-              <ContextMenuContent className="w-48">
-                <ContextMenuItem onClick={() => closeTab(tab.id)}>
-                  Close
-                </ContextMenuItem>
-                <ContextMenuItem onClick={() => closeOtherTabs(tab.id)}>
-                  Close others
-                </ContextMenuItem>
-                <ContextMenuSeparator />
-                <ContextMenuItem onClick={closeAllTabs}>
-                  Close all
-                </ContextMenuItem>
-              </ContextMenuContent>
-            </ContextMenu>
-          );
-        })}
-      </div>
+      <DropdownMenu><DropdownMenuTrigger asChild><button aria-label="Open tabs" className="studio-icon-button mx-2 shrink-0"><ChevronDown size={17} /></button></DropdownMenuTrigger><DropdownMenuContent align="end" className="max-h-80 overflow-y-auto min-w-56">
+        {tabs.length ? tabs.map(tab => <DropdownMenuItem key={tab.id} onSelect={() => activate(tab)}><FileText size={14} /><span className="truncate max-w-64">{tab.title}</span>{tab.id === activeTabId && <span className="sr-only">Current document</span>}</DropdownMenuItem>) : <div className="p-3 text-xs text-[var(--color-text-secondary)]">No documents open</div>}
+      </DropdownMenuContent></DropdownMenu>
     </div>
   );
 }
