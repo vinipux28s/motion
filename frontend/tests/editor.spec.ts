@@ -78,6 +78,7 @@ async function insertSlashBlock(page: Page, name: string) {
 }
 
 test('slash arrows follow every visible row, including the three items after Heading 3', async ({ page }) => {
+  test.setTimeout(60_000); // Traverse the complete catalog, including cold dev-server startup.
   await openEditor(page, 'paragraph', '');
   await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
   await page.keyboard.type('/');
@@ -165,7 +166,6 @@ test('block actions convert, color and reorder the chosen block; copied links fo
   const first = editor.locator(':scope > p').first();
   await first.click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Turn into', exact: true }).hover();
-  console.log('submenu', await page.getByRole('menu', { name: 'Turn into', exact: true }).evaluate(el => { const rect=el.getBoundingClientRect(); const css=getComputedStyle(el); const hit=document.elementFromPoint(rect.left+30,rect.top+120); return {rect:rect.toJSON(),pointer:css.pointerEvents,z:css.zIndex,hit:hit?.outerHTML.slice(0,200),focused:document.activeElement?.outerHTML.slice(0,100)}; }));
   await page.getByRole('menu', { name: 'Turn into', exact: true }).getByRole('menuitem', { name: 'Heading 2', exact: true }).click();
   const heading = editor.locator(':scope > h2');
   await expect(heading).toHaveText('Hello world');
@@ -192,7 +192,8 @@ test('block actions convert, color and reorder the chosen block; copied links fo
 test('locked blocks keep copy actions and disable mutations; menus fit the narrow desktop', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await openEditor(page);
-  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await page.getByRole('button', { name: 'Page actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Lock page', exact: true }).click();
   await page.locator('.motion-block-editor .ProseMirror > p').click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Block actions', exact: true });
   await expect(menu.getByRole('menuitem', { name: 'Duplicate', exact: true })).toHaveAttribute('data-disabled', '');
@@ -465,8 +466,8 @@ test('closing shortcut recording removes its listener and keeps n typeable', asy
     useUIStore.getState().openSettings();
   });
   await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
-  await page.getByRole('button', { name: '⌘+N', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Press a key combo...' })).toBeVisible();
+  await page.getByRole('button', { name: 'Rebind New page', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Rebind New page' })).toHaveText('Press a key combo...');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
   await page.keyboard.type('nn');
@@ -570,8 +571,8 @@ test('gutter handles track focus and hover; the footer stays on the canvas', asy
   await first.hover();
   await expect(first.locator('.motion-block-grip')).toHaveCSS('opacity', '0.7');
   await expect(second.locator('.motion-block-grip')).toHaveCSS('opacity', '0');
-  await expect(page.getByRole('status')).toHaveText('Offline (Local SQLite)');
-  const footer = await page.getByRole('status').boundingBox();
+  await expect(page.locator('.motion-editor-sync-status [role=status]')).toHaveText('Saved on this device');
+  const footer = await page.locator('.motion-editor-sync-status').boundingBox();
   const canvas = await page.locator('main').boundingBox();
   expect(footer!.x + footer!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width);
   expect(footer!.y + footer!.height).toBeLessThanOrEqual(canvas!.y + canvas!.height);
@@ -617,7 +618,8 @@ test('divider grip sits in the gutter and locked pages keep editing controls ina
   const gripBox = await grip.boundingBox();
   const blockBox = await divider.boundingBox();
   expect(gripBox!.x + gripBox!.width).toBeLessThan(blockBox!.x);
-  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await page.getByRole('button', { name: 'Page actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Lock page', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Page title' })).toHaveAttribute('readonly', '');
   await expect(page.locator('.motion-block-editor .ProseMirror')).toHaveAttribute('contenteditable', 'false');
 });
@@ -647,30 +649,30 @@ test('footer follows real Hocuspocus acknowledgements, offline edits, and reconn
       useUIStore.getState().setRemoteSyncEnabled(true);
     }, server.webSocketURL);
     const footer = page.locator('.motion-editor-sync-status');
-    await expect(footer).toHaveText('Syncing...');
-    await expect(footer).toHaveText('Synced');
+    await expect(footer).toHaveAttribute('data-sync-status', 'syncing');
+    await expect(footer).toHaveAttribute('data-sync-status', 'synced');
     updatesPaused = true;
     await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
     await page.keyboard.type('Local edit');
-    await expect(footer).toHaveText('Syncing...');
+    await expect(footer).toHaveAttribute('data-sync-status', 'syncing');
     await expect.poll(() => !!releaseUpdates).toBe(true);
     updatesPaused = false;
     releaseUpdates?.();
-    await expect(footer).toHaveText('Synced');
+    await expect(footer).toHaveAttribute('data-sync-status', 'synced');
     // A disconnected page must report offline even with its workspace tree still connected.
     await page.context().setOffline(true);
     sockets.at(-1)!.destroy();
-    await expect(footer).toHaveText('Offline (Local SQLite)');
+    await expect(footer).toHaveAttribute('data-sync-status', 'offline');
     await page.keyboard.type(' offline');
     await expect(page.locator('.motion-block-editor .ProseMirror')).toContainText('Local edit offline');
     await page.context().setOffline(false);
-    await expect(footer).toHaveText('Synced', { timeout: 15_000 });
+    await expect(footer).toHaveAttribute('data-sync-status', 'synced', { timeout: 15_000 });
     await expect.poll(() => server.hocuspocus.documents.get('test-page')?.getXmlFragment('prosemirror').toString()).toContain('Local edit offline');
     await page.evaluate(async () => {
       const { useUIStore } = await import('/src/stores/ui-store.ts');
       useUIStore.getState().setRemoteSyncEnabled(false);
     });
-    await expect(footer).toHaveText('Offline (Local SQLite)');
+    await expect(footer).toHaveAttribute('data-sync-status', 'local');
   } finally {
     updatesPaused = false;
     releaseUpdates?.();
