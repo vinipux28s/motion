@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
 import type { Block } from '@/types';
 import * as bridge from './tauri-bridge';
+import { scheduleLocalWrite, trackLocalWrite, flushLocalWrites } from './local-persistence';
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -132,22 +133,10 @@ export async function getOrCreateDoc(pageId: string): Promise<Y.Doc> {
 
     // Listen for all updates (local + remote) and persist to SQLite
     const handler = (_update: Uint8Array, _origin: unknown) => {
-      // Debounce persistence to avoid excessive writes
-      const existing = saveTimers.get(pageId);
-      if (existing) clearTimeout(existing);
-
-      saveTimers.set(
-        pageId,
-        setTimeout(() => {
-          saveTimers.delete(pageId);
-          const currentDoc = docs.get(pageId);
-          if (!currentDoc) return;
-          const fullState = Y.encodeStateAsUpdate(currentDoc);
-          bridge.saveYjsState(pageId, fullState).catch((err) => {
-            console.error(`[Sync] Failed to persist Yjs state for ${pageId}:`, err);
-          });
-        }, SAVE_DEBOUNCE_MS),
-      );
+      scheduleLocalWrite(pageId, 'yjs', async () => {
+        const currentDoc = docs.get(pageId);
+        if (currentDoc) await bridge.saveYjsState(pageId, Y.encodeStateAsUpdate(currentDoc));
+      }, SAVE_DEBOUNCE_MS);
     };
 
     docs.set(pageId, doc);
@@ -438,8 +427,8 @@ export async function persistPageState(pageId: string): Promise<void> {
     saveTimers.delete(pageId);
   }
 
-  const fullState = Y.encodeStateAsUpdate(doc);
-  await bridge.saveYjsState(pageId, fullState);
+  await flushLocalWrites(pageId);
+  await trackLocalWrite(pageId, 'yjs', () => bridge.saveYjsState(pageId, Y.encodeStateAsUpdate(doc)));
 }
 
 /**
