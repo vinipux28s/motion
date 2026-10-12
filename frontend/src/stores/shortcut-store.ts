@@ -32,6 +32,7 @@ export interface ShortcutDef {
 
 /** Default shortcut bindings */
 const DEFAULT_SHORTCUTS: ShortcutDef[] = [
+  { id: "commandPalette", label: "Search and commands", binding: { key: "k", ctrl: true }, global: true },
   { id: "newPage", label: "New page", binding: { key: "n", ctrl: true }, global: true },
   { id: "prevPage", label: "Previous page", binding: { key: "ArrowUp", ctrl: true }, global: true },
   { id: "nextPage", label: "Next page", binding: { key: "ArrowDown", ctrl: true }, global: true },
@@ -92,7 +93,7 @@ export const useShortcutStore = create<ShortcutState>((set, get) => ({
 /** Format a keybinding for display */
 export function formatBinding(binding: KeyBinding): string {
   const parts: string[] = [];
-  if (binding.ctrl) parts.push("⌘");
+  if (binding.ctrl) parts.push(/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl");
   if (binding.shift) parts.push("Shift");
   if (binding.alt) parts.push("Alt");
 

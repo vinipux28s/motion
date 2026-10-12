@@ -60,6 +60,7 @@ export function useKeyboardShortcuts() {
 
   useEffect(() => {
     const actionMap: Record<string, { action: () => void; global: boolean }> = {
+      commandPalette: { action: () => { const ui = useUIStore.getState(); ui.setCommandPaletteOpen(!ui.commandPaletteOpen); }, global: true },
       newPage: { action: handleCreatePage, global: true },
       prevPage: { action: () => handleNavigatePages(-1), global: true },
       nextPage: { action: () => handleNavigatePages(1), global: true },
