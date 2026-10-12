@@ -308,7 +308,7 @@
 }
 
 .motion-unified-editor .ProseMirror > blockquote {
-  border-left: 3px solid var(--color-accent);
+  border-left: 1px solid var(--color-border-hover);
   padding-left: 0.8rem;
   color: var(--color-text-secondary);
 }
@@ -615,7 +615,7 @@
 
 /* ── Blockquote ──────────────────────────────────────────── */
 .tiptap-editor blockquote {
-  border-left: 3px solid var(--color-accent);
+  border-left: 1px solid var(--color-border-hover);
   padding-left: 1rem;
   margin: 1rem 0;
   color: var(--color-text-secondary);
@@ -969,3 +969,31 @@
 }
 
 
+
+/* Technical Studio: document layout and contextual tools */
+.studio-document-column { max-width: calc(var(--document-width) + 64px); font-size: var(--editor-font-size); }
+.studio-editor input[aria-label="Page title"] { font-size: 32px; line-height: 1.25; letter-spacing: -0.025em; font-weight: 650; }
+.motion-unified-editor .ProseMirror { font-size: var(--editor-font-size); line-height: 1.65; caret-color: var(--color-accent); }
+.motion-unified-editor .ProseMirror > h1, .motion-unified-editor .ProseMirror > h2, .motion-unified-editor .ProseMirror > h3 { margin-top: 20px; margin-bottom: 8px; }
+.motion-unified-editor [data-column] { border-color: transparent; border-radius: 6px; padding: 8px; }
+.motion-unified-editor [data-columns]:hover > [data-column], .motion-unified-editor [data-columns]:focus-within > [data-column], .motion-unified-editor [data-column].ProseMirror-selectednode { border-color: var(--color-border); }
+.motion-unified-editor [data-callout] { border: 0; background: var(--color-bg-secondary); border-radius: 6px; }
+.motion-rich-block { border-radius: 6px; }
+.motion-rich-block[data-configured="true"] > .motion-block-controls { opacity: 0; transition: opacity 120ms ease; }
+.motion-rich-block:hover > .motion-block-controls, .motion-rich-block:focus-within > .motion-block-controls, .motion-rich-block.ProseMirror-selectednode > .motion-block-controls { opacity: 1; }
+.motion-rich-block th { background: var(--color-bg-secondary); font-weight: 600; text-align: left; }
+.motion-rich-block td, .motion-rich-block th { border-color: var(--color-border-subtle); }
+.motion-block-controls button, .motion-upload-label { border-radius: 6px; min-height: 28px; }
+.motion-format-toolbar { border-radius: 10px; background: var(--color-surface-elevated); }
+.motion-format-type-menu { border-radius: 6px; }
+.motion-editor-sync-status { position: relative; right: auto; bottom: auto; border: 0; border-top: 1px solid var(--color-border-subtle); border-radius: 0; background: var(--color-bg); padding: 8px 16px; min-height: 36px; gap: 16px; flex-wrap: wrap; pointer-events: auto; font-size: 12px; flex-shrink: 0; }
+.studio-page-options { opacity: 0; transition: opacity 120ms ease; }
+.studio-page-header:hover .studio-page-options, .studio-page-header:focus-within .studio-page-options { opacity: 1; }
+.studio-page-header .page-emoji { font-size: 48px; }
+.studio-emoji-popover > div { position: relative !important; margin: 0; }
+.studio-comment-drawer { position: absolute; top: 45px; right: 0; bottom: 36px; z-index: 30; background: var(--color-surface-elevated); box-shadow: var(--shadow-md); display: flex; }
+.studio-comment-drawer > div { height: 100%; }
+@media (max-width: 999px) { .studio-page-toolbar { padding-inline: 16px; } .studio-document-column { padding-inline: 32px; } }
+
+.motion-rich-edit { opacity: 0; transition: opacity 120ms ease; }
+.motion-rich-block:hover .motion-rich-edit, .motion-rich-block:focus-within .motion-rich-edit, .motion-rich-block.ProseMirror-selectednode .motion-rich-edit { opacity: 1; }
