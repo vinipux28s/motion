@@ -16,7 +16,6 @@ import { Wifi, WifiOff, Loader2, Plus,
   RotateCcw,
   LayoutTemplate,
   ChevronsLeft,
-  Clock,
   PanelRight,
   Columns2,
 } from "lucide-react";
@@ -51,6 +50,8 @@ import {
   TooltipTrigger,
   TooltipProvider,
 } from "@/components/ui/tooltip";
+import { useShortcutStore, formatBinding } from "@/stores/shortcut-store";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { Kbd } from "@/components/ui/kbd";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useUIStore } from "@/stores/ui-store";
@@ -169,13 +170,15 @@ function PageTreeItem({
       <ContextMenuTrigger asChild>
         <div
           className={cn(
-            "group/page flex w-full items-center rounded-lg py-1",
+            "group/page flex h-8 w-full items-center rounded-md py-1",
             "text-left text-sm transition-colors duration-75 cursor-pointer",
             isActive
               ? "bg-[var(--color-sidebar-active)] text-[var(--color-text)]"
               : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-hover)]",
           )}
           style={{ paddingLeft: `${8 + depth * 16}px`, paddingRight: "8px" }}
+            role="button" tabIndex={0} aria-label={`Open ${getPageTitle(page)}`} aria-current={isActive ? "page" : undefined}
+            onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(page.id); } }}
             onClick={() => onOpen(page.id)}
             onMouseEnter={() => setHoveredPageId(page.id)}
             onMouseLeave={() => setHoveredPageId(null)}
@@ -186,6 +189,8 @@ function PageTreeItem({
                 "shrink-0 rounded p-0.5 transition-colors duration-75 mr-0.5",
                 "text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]",
               )}
+              aria-label={`${isExpanded ? "Collapse" : "Expand"} ${getPageTitle(page)}`}
+              aria-expanded={isExpanded}
               onClick={(e) => {
                 e.stopPropagation();
                 toggleExpanded(page.id);
@@ -218,7 +223,7 @@ function PageTreeItem({
             {/* Hover actions: add sub-page + more */}
             <span
               className={cn(
-                "shrink-0 flex items-center gap-0.5 transition-opacity duration-100",
+                "shrink-0 flex items-center gap-0.5 transition-opacity duration-100 group-focus-within/page:opacity-100",
                 hoveredPageId === page.id ? "opacity-100" : "opacity-0",
               )}
             >
@@ -240,6 +245,7 @@ function PageTreeItem({
                     className="rounded p-0.5 text-[var(--color-text-muted)]
                                hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]
                                transition-colors duration-100"
+                    aria-label={`Actions for ${getPageTitle(page)}`}
                     onClick={(e) => e.stopPropagation()}
                   >
                     <MoreHorizontal size={13} />
@@ -330,15 +336,17 @@ function PageTreeItem({
 // ── Sync Status Indicator ──────────────────────────────────────
 
 const SYNC_STATUS_CONFIG: Record<SyncStatus, { label: string; color: string; icon: 'wifi' | 'wifi-off' | 'loader' | 'save' }> = {
-  local: { label: 'Saved locally', color: 'text-emerald-400', icon: 'save' },
-  online: { label: 'Synced', color: 'text-emerald-400', icon: 'wifi' },
-  connecting: { label: 'Connecting...', color: 'text-amber-400', icon: 'loader' },
-  offline: { label: 'Offline — changes saved locally', color: 'text-amber-400', icon: 'wifi-off' },
-  error: { label: 'Sync error', color: 'text-red-400', icon: 'wifi-off' },
+  local: { label: 'Local workspace', color: 'text-[var(--color-text-secondary)]', icon: 'save' },
+  online: { label: 'Sync connected', color: 'text-[var(--color-success)]', icon: 'wifi' },
+  connecting: { label: 'Connecting...', color: 'text-[var(--color-warning)]', icon: 'loader' },
+  offline: { label: 'Sync offline', color: 'text-[var(--color-warning)]', icon: 'wifi-off' },
+  error: { label: 'Sync error', color: 'text-[var(--color-danger)]', icon: 'wifi-off' },
 };
 
 function SyncIndicator() {
-  const status = useSyncStatus();
+  const enabled = useUIStore(s => s.remoteSyncEnabled);
+  const connection = useSyncStatus();
+  const status = enabled ? connection : 'local';
   const cfg = SYNC_STATUS_CONFIG[status];
 
   return (
@@ -353,8 +361,8 @@ function SyncIndicator() {
         </div>
       </TooltipTrigger>
       <TooltipContent side="right">
-        {status === 'local' && 'Changes are saved locally to your device'}
-        {status === 'online' && 'All changes synced to server'}
+        {status === 'local' && 'Remote sync is off; documents remain available on this device'}
+        {status === 'online' && 'Connected to the sync server'}
         {status === 'connecting' && 'Establishing connection to server...'}
         {status === 'offline' && 'Working offline — changes will sync when back online'}
         {status === 'error' && 'Failed to connect — retrying automatically'}
@@ -405,7 +413,7 @@ function TrashList({
                 onClick={() => onRestore(item)}
                 className="shrink-0 rounded-md p-1 text-[var(--color-text-muted)]
                            hover:bg-[var(--color-accent)]/20 hover:text-[var(--color-accent)]
-                           opacity-0 group-hover/trash:opacity-100 transition-opacity"
+                           opacity-0 group-hover/trash:opacity-100 group-focus-within/trash:opacity-100 transition-opacity"
                 title="Restore"
               >
                 <RotateCcw size={13} />
@@ -414,7 +422,7 @@ function TrashList({
                 onClick={() => permanentDelete(item.block.id)}
                 className="shrink-0 rounded-md p-1 text-[var(--color-text-muted)]
                            hover:bg-red-500/20 hover:text-red-400
-                           opacity-0 group-hover/trash:opacity-100 transition-opacity"
+                           opacity-0 group-hover/trash:opacity-100 group-focus-within/trash:opacity-100 transition-opacity"
                 title="Delete permanently"
               >
                 <Trash2 size={13} />
@@ -467,12 +475,15 @@ export function Sidebar() {
     blocks,
     childPages,
     expandedLoaded,
-    searchResults,
-    search,
-    clearSearch,
   } = useBlockStore();
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [favoritesCollapsed, setFavoritesCollapsed] = useLocalStorage("motion-favorites-collapsed", false);
+  const [recentsCollapsed, setRecentsCollapsed] = useLocalStorage("motion-recents-collapsed", false);
+  const shortcuts = useShortcutStore(s => s.shortcuts);
+  const shortcut = (id: string) => formatBinding(shortcuts.find(s => s.id === id)?.binding ?? { key: "" });
+  const narrow = useMediaQuery("(max-width: 999px)");
+  useEffect(() => { if (!narrow) useUIStore.getState().setSidebarOverlayOpen(false); }, [narrow]);
   const [isCreatingPage, setIsCreatingPage] = useState(false);
   const [hoveredPageId, setHoveredPageId] = useState<string | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -524,19 +535,7 @@ export function Sidebar() {
     }
   }, [activeWorkspaceId, loadPages]);
 
-  const handleSearch = useCallback(
-    (value: string) => {
-      setSearchQuery(value);
-      if (activeWorkspaceId) {
-        if (value.trim()) {
-          search(activeWorkspaceId, value);
-        } else {
-          clearSearch();
-        }
-      }
-    },
-    [activeWorkspaceId, search, clearSearch],
-  );
+  const handleSearch = (value: string) => setSearchQuery(value);
 
   const handleCreatePage = useCallback(
     async (parentId?: string | null, templateContent?: string, templateName?: string, templateEmoji?: string) => {
@@ -614,29 +613,32 @@ export function Sidebar() {
 
   const handleOpen = useCallback(
     (pageId: string) => {
+      useUIStore.getState().setSidebarOverlayOpen(false);
       if (activeWorkspaceId) openPage(activeWorkspaceId, pageId);
     },
     [activeWorkspaceId, openPage],
   );
 
-  const displayItems = searchQuery.trim() ? searchResults : pages;
+  const displayItems = pages;
   const { favorites } = useFavoritesStore();
-  const favoritePages = displayItems.filter((p) => favorites.has(p.id));
+  const favoritePages = Array.from(blocks.values()).filter(p => p.workspace_id === activeWorkspaceId && p.type === 'page' && favorites.has(p.id));
   const { recentPageIds } = useRecentsStore();
   // Resolve recent page IDs to Block objects (only non-favorite existing pages)
   const recentPages = recentPageIds
     .filter((id) => !favorites.has(id))
     .map((id) => blocks.get(id))
-    .filter((b): b is Block => !!b && b.type === "page")
+    .filter((b): b is Block => !!b && b.type === "page" && b.workspace_id === activeWorkspaceId)
     .slice(0, 5);
 
   // Flatten the page tree for virtualized rendering
-  const flatItems = useMemo(
+  const allFlatItems = useMemo(
     () => flattenPageTree(displayItems, expandedIds, childPages, expandedLoaded),
     [displayItems, expandedIds, childPages, expandedLoaded],
   );
 
   const pageTreeRef = useRef<HTMLDivElement>(null);
+  const flatItems = searchQuery.trim() ? allFlatItems.filter(item => getPageTitle(item.page).toLowerCase().includes(searchQuery.trim().toLowerCase())) : allFlatItems;
+
   const rowVirtualizer = useVirtualizer({
     count: flatItems.length,
     getScrollElement: () => pageTreeRef.current,
@@ -647,20 +649,22 @@ export function Sidebar() {
   return (
     <TooltipProvider delayDuration={400}>
       <aside
-        className="group/sidebar flex h-full w-full shrink-0 flex-col overflow-hidden
+        aria-label="Workspace navigation"
+        className="studio-sidebar group/sidebar flex h-full w-full shrink-0 flex-col overflow-hidden
                    border-r border-[var(--color-sidebar-border)] bg-[var(--color-sidebar)]"
       >
         {/* ── Workspace header ──────────────────────────────── */}
         <div className="group/header flex items-center gap-2 px-3 py-3 border-b border-[var(--color-sidebar-border)]">
           <div
             className="flex h-6 w-6 items-center justify-center rounded-md
-                       bg-[var(--color-accent)] text-[10px] font-bold text-white"
+                       bg-[var(--color-accent-muted)] text-[10px] font-bold text-[var(--color-accent)]"
           >
             M
           </div>
           <select
             className="flex-1 truncate bg-transparent text-sm font-semibold text-[var(--color-text)]
                        outline-none cursor-pointer appearance-none"
+            aria-label="Workspace"
             value={activeWorkspaceId ?? ""}
             onChange={(e) => setActiveWorkspace(e.target.value)}
           >
@@ -675,6 +679,7 @@ export function Sidebar() {
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
+                  aria-label="Settings"
                   onClick={openSettings}
                   className="rounded-md p-1 text-[var(--color-text-tertiary)]
                              hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
@@ -690,6 +695,7 @@ export function Sidebar() {
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
+                  aria-label="Close sidebar"
                   onClick={toggleSidebar}
                   className="rounded-md p-1 text-[var(--color-text-tertiary)]
                              hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
@@ -698,7 +704,7 @@ export function Sidebar() {
                   <ChevronsLeft size={15} />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">Close sidebar <Kbd>⌘.</Kbd></TooltipContent>
+              <TooltipContent side="bottom">Close sidebar <Kbd>{shortcut("toggleSidebar")}</Kbd></TooltipContent>
             </Tooltip>
           </div>
         </div>
@@ -706,23 +712,19 @@ export function Sidebar() {
         {/* ── Quick actions ─────────────────────────────────── */}
         <div className="flex flex-col gap-0.5 px-2 pt-3 pb-2">
           <button
-            onClick={() => {
-              window.dispatchEvent(
-                new KeyboardEvent("keydown", { key: "k", ctrlKey: true }),
-              );
-            }}
-            className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm
+            onClick={() => useUIStore.getState().setCommandPaletteOpen(true)}
+            className="flex h-8 items-center gap-2.5 rounded-md px-2 py-1.5 text-sm
                        text-[var(--color-text-tertiary)]
                        hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
                        transition-colors duration-100 cursor-pointer"
           >
             <Search size={15} />
             <span className="flex-1 text-left">Search</span>
-            <Kbd>⌘K</Kbd>
+            <Kbd>{shortcut("commandPalette")}</Kbd>
           </button>
           <button
             onClick={() => setTemplatePickerOpen(true)}
-            className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm
+            className="flex h-8 items-center gap-2.5 rounded-md px-2 py-1.5 text-sm
                        text-[var(--color-text-tertiary)]
                        hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
                        transition-colors duration-100 cursor-pointer"
@@ -741,7 +743,8 @@ export function Sidebar() {
             <Search size={13} className="text-[var(--color-text-muted)] shrink-0" />
             <input
               type="text"
-              placeholder="Filter pages..."
+              aria-label="Filter navigation pages"
+              placeholder="Filter pages…"
               value={searchQuery}
               onChange={(e) => handleSearch(e.target.value)}
               className="flex-1 bg-transparent text-xs text-[var(--color-text)]
@@ -752,14 +755,12 @@ export function Sidebar() {
 
         {/* ── Section: Favorites ─────────────────────────────── */}
         {favoritePages.length > 0 && (
-          <div className="flex flex-col px-2 pb-1">
+          <div className="studio-sidebar-section flex flex-col px-2 pb-1">
             <div className="flex items-center px-1 py-1.5">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
-                Favorites
-              </span>
+              <button className="studio-section-toggle" aria-expanded={!favoritesCollapsed} onClick={() => setFavoritesCollapsed(!favoritesCollapsed)}><ChevronRight size={12} className={!favoritesCollapsed ? "rotate-90" : ""} />Favorites <span className="ml-auto">{favoritePages.length}</span></button>
             </div>
             <AnimatePresence initial={false}>
-              {favoritePages.map((page) => (
+              {!favoritesCollapsed && favoritePages.map((page) => (
                 <PageTreeItem
                   key={`fav-${page.id}`}
                   page={page}
@@ -782,14 +783,11 @@ export function Sidebar() {
 
         {/* ── Section: Recents ──────────────────────────────── */}
         {recentPages.length > 0 && !searchQuery.trim() && (
-          <div className="flex flex-col px-2 pb-1">
+          <div className="studio-sidebar-section flex flex-col px-2 pb-1">
             <div className="flex items-center px-1 py-1.5">
-              <Clock size={11} className="mr-1.5 text-[var(--color-text-muted)]" />
-              <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
-                Recent
-              </span>
+              <button className="studio-section-toggle" aria-expanded={!recentsCollapsed} onClick={() => setRecentsCollapsed(!recentsCollapsed)}><ChevronRight size={12} className={!recentsCollapsed ? "rotate-90" : ""} />Recent <span className="ml-auto">{recentPages.slice(0, 5).length}</span></button>
             </div>
-            {recentPages.map((page) => {
+            {!recentsCollapsed && recentPages.slice(0, 5).map((page) => {
               const rEmoji = getPageEmoji(page);
               const rTitle = getPageTitle(page);
               const rActive = page.id === activePageId;
@@ -798,7 +796,7 @@ export function Sidebar() {
                   key={`recent-${page.id}`}
                   onClick={() => handleOpen(page.id)}
                   className={cn(
-                    "flex items-center gap-2 rounded-lg px-2 py-1 text-sm text-left transition-colors duration-75 cursor-pointer",
+                    "flex h-8 items-center gap-2 rounded-md px-2 py-1 text-sm text-left transition-colors duration-75 cursor-pointer",
                     rActive
                       ? "bg-[var(--color-sidebar-active)] text-[var(--color-text)]"
                       : "text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-hover)]",
@@ -828,6 +826,7 @@ export function Sidebar() {
                   className="rounded-md p-0.5 text-[var(--color-text-muted)]
                              hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-secondary)]
                              transition-colors duration-100 disabled:opacity-30"
+                  aria-label="New page"
                   onClick={() => handleCreatePage()}
                   disabled={isCreatingPage}
                 >
@@ -836,13 +835,13 @@ export function Sidebar() {
               </TooltipTrigger>
               <TooltipContent side="right">
                 <span>New page</span>
-                <Kbd className="ml-2">⌘N</Kbd>
+                <Kbd className="ml-2">{shortcut("newPage")}</Kbd>
               </TooltipContent>
             </Tooltip>
           </div>
 
           {/* ── Page tree (virtualized) ────────────────────── */}
-          <nav ref={pageTreeRef} className="flex-1 overflow-y-auto px-2 pb-4">
+          <nav aria-label="Pages" ref={pageTreeRef} className="flex-1 overflow-y-auto px-2 pb-4">
             {flatItems.length > 0 ? (
               <div
                 style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}
@@ -894,7 +893,7 @@ export function Sidebar() {
               <button
                 onClick={() => handleCreatePage()}
                 disabled={isCreatingPage}
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm
+                className="flex h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm
                            text-[var(--color-text-tertiary)]
                            hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text)]
                            transition-colors duration-100 disabled:opacity-30 cursor-pointer"
@@ -905,13 +904,13 @@ export function Sidebar() {
             </TooltipTrigger>
             <TooltipContent side="right">
               <span>Create a new page</span>
-              <Kbd className="ml-2">⌘N</Kbd>
+              <Kbd className="ml-2">{shortcut("newPage")}</Kbd>
             </TooltipContent>
           </Tooltip>
 
           <button
             onClick={() => setTrashOpen(true)}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm
+            className="flex h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm
                        text-[var(--color-text-tertiary)]
                        hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text)]
                        transition-colors duration-100 cursor-pointer"
