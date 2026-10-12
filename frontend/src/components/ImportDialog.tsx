@@ -210,9 +210,11 @@ export function ImportDialog({ open, onOpenChange, onImport }: ImportDialogProps
             }}
             onDragLeave={() => setDragOver(false)}
             onDrop={handleDrop}
-            onClick={() => inputRef.current?.click()}
+            role="button" tabIndex={0} aria-label="Choose a file to import" aria-disabled={processing}
+            onKeyDown={event => { if (!processing && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); inputRef.current?.click(); } }}
+            onClick={() => { if (!processing) inputRef.current?.click(); }}
             className={cn(
-              "flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8",
+              "flex flex-col items-center justify-center gap-3 rounded-md border border-dashed p-8",
               "cursor-pointer transition-all",
               dragOver
                 ? "border-[var(--color-accent)] bg-[var(--color-accent)]/5"
@@ -274,6 +276,7 @@ export function ImportDialog({ open, onOpenChange, onImport }: ImportDialogProps
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
+                role="alert"
                 className="flex items-center gap-2 rounded-md bg-red-500/10 border border-red-500/20 p-3"
               >
                 <AlertCircle size={14} className="text-red-400 shrink-0" />
