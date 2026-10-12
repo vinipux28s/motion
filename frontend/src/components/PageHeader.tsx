@@ -2,7 +2,8 @@
  * PageHeader — Cover image + emoji picker for pages (Notion-style).
  * Shows above the page title in the BlockEditor.
  */
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
+import * as Popover from "@radix-ui/react-popover";
 import { motion, AnimatePresence } from "framer-motion";
 import { ImagePlus, Smile, X, Trash2, GripHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,7 @@ import { motionPrompt } from "@/components/ui/modal";
 import { isS3Configured, pickAndUpload } from "@/lib/s3-upload";
 
 interface PageHeaderProps {
+  disabled?: boolean;
   emoji?: string;
   cover?: string;
   coverYPosition?: number;
@@ -37,13 +39,15 @@ const COVER_COLORS = [
   "#8b5cf6", "#ec4899", "#6366f1", "#14b8a6", "#78716c",
 ];
 
-export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, onCoverChange, onCoverYPositionChange }: PageHeaderProps) {
+export function PageHeader({ disabled = false, emoji, cover, coverYPosition = 50, onEmojiChange, onCoverChange, onCoverYPositionChange }: PageHeaderProps) {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showCoverPicker, setShowCoverPicker] = useState(false);
   const [isDraggingCover, setIsDraggingCover] = useState(false);
   const [localCoverY, setLocalCoverY] = useState(coverYPosition);
   const dragStartRef = useRef<{ y: number; startPos: number } | null>(null);
   const coverRef = useRef<HTMLDivElement>(null);
+  const coverYRef = useRef(localCoverY);
+  useEffect(() => { setLocalCoverY(coverYPosition); coverYRef.current = coverYPosition; }, [coverYPosition]);
 
   const handleEmojiSelect = useCallback(
     (e: string) => {
@@ -85,12 +89,13 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
         const percentDelta = (delta / containerH) * 100;
         const newY = Math.max(0, Math.min(100, dragStartRef.current.startPos - percentDelta));
         setLocalCoverY(newY);
+        coverYRef.current = newY;
       };
 
       const handleUp = () => {
         setIsDraggingCover(false);
         dragStartRef.current = null;
-        onCoverYPositionChange?.(localCoverY);
+        onCoverYPositionChange?.(coverYRef.current);
         window.removeEventListener("mousemove", handleMove);
         window.removeEventListener("mouseup", handleUp);
       };
@@ -102,12 +107,12 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
   );
 
   return (
-    <div className="relative">
+    <div className="studio-page-header relative" inert={disabled}>
       {/* Cover Image */}
       <AnimatePresence>
         {cover && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
+            initial={false}
             animate={{ height: 200, opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.25 }}
@@ -139,7 +144,7 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
             )}
 
             {/* Cover actions (show on hover) */}
-            <div className="absolute bottom-2 right-2 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="absolute bottom-2 right-2 flex gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
               {/* Reposition handle (only for images, not gradients/colors) */}
               {!cover.startsWith("linear-gradient") && !cover.startsWith("#") && (
                 <button
@@ -160,6 +165,7 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
                 Change cover
               </button>
               <button
+                aria-label="Remove cover"
                 onClick={() => onCoverChange(undefined)}
                 className="rounded-md bg-black/50 backdrop-blur-sm p-1 text-white
                            hover:bg-red-500/70 transition-colors cursor-pointer"
@@ -172,20 +178,22 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
       </AnimatePresence>
 
       {/* Emoji + Action buttons */}
-      <div className="max-w-[720px] mx-auto px-8 relative">
+      <div className="studio-document-column mx-auto px-8 relative">
         {/* Emoji display */}
         {emoji && (
           <div className={cn("relative mb-2 group inline-block", cover ? "-mt-8" : "mt-3")}>
             <button
+              aria-label="Change page icon"
               onClick={() => setShowEmojiPicker(!showEmojiPicker)}
               className="page-emoji hover:opacity-80 transition-opacity cursor-pointer"
             >
               {emoji}
             </button>
             <button
+              aria-label="Remove page icon"
               onClick={() => onEmojiChange(undefined)}
               className="absolute -top-1 -right-1 p-0.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)]
-                         opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer
+                         opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity cursor-pointer
                          hover:bg-[var(--color-danger)] hover:text-white hover:border-transparent"
             >
               <X size={10} />
@@ -194,7 +202,7 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
         )}
 
         {/* Add buttons (show when no emoji/cover) */}
-        <div className={cn("flex gap-2 mt-4 mb-1", emoji && !cover && "mt-1")}>
+        <div className={cn("studio-page-options flex gap-2 mt-4 mb-1", emoji && !cover && "mt-1")}>
           {!emoji && (
             <button
               onClick={() => setShowEmojiPicker(!showEmojiPicker)}
@@ -217,27 +225,24 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
           )}
         </div>
 
-        {/* Emoji Picker Dropdown */}
-        <AnimatePresence>
-          {showEmojiPicker && (
-            <EmojiPicker
-              onSelect={handleEmojiSelect}
-              onRemove={() => onEmojiChange(undefined)}
-              onClose={() => setShowEmojiPicker(false)}
-            />
-          )}
-        </AnimatePresence>
+        <Popover.Root open={showEmojiPicker} onOpenChange={setShowEmojiPicker}>
+          <Popover.Anchor asChild><span className="block h-0" /></Popover.Anchor>
+          <Popover.Portal><Popover.Content side="bottom" align="start" collisionPadding={16} className="studio-emoji-popover z-[100]" aria-label="Choose page icon">
+            <EmojiPicker onSelect={handleEmojiSelect} onRemove={() => { onEmojiChange(undefined); setShowEmojiPicker(false); }} onClose={() => setShowEmojiPicker(false)} />
+          </Popover.Content></Popover.Portal>
+        </Popover.Root>
 
         {/* Cover Picker Dropdown */}
-        <AnimatePresence>
-          {showCoverPicker && (
+        <Popover.Root open={showCoverPicker} onOpenChange={setShowCoverPicker}>
+          <Popover.Anchor asChild><span className="block h-0" /></Popover.Anchor>
+          <Popover.Portal><Popover.Content side="bottom" align="start" collisionPadding={16} className="z-[100]" aria-label="Choose cover">
             <motion.div
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.12 }}
-              className="absolute z-50 mt-1 p-4 rounded-xl border border-[var(--color-border)]
-                         bg-[var(--color-surface-elevated)] shadow-lg backdrop-blur-xl w-[340px]"
+              className="p-4 rounded-[10px] border border-[var(--color-border)]
+                         bg-[var(--color-surface-elevated)] shadow-lg w-[340px] max-w-[calc(100vw-32px)]"
             >
               <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-2">
                 Gradients
@@ -246,6 +251,7 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
                 {COVER_GRADIENTS.map((g, i) => (
                   <button
                     key={i}
+                    aria-label={`Cover gradient ${i + 1}`}
                     className="h-10 rounded-lg cursor-pointer hover:ring-2 hover:ring-[var(--color-accent)] transition-all"
                     style={{ background: g }}
                     onClick={() => {
@@ -263,6 +269,7 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
                 {COVER_COLORS.map((c) => (
                   <button
                     key={c}
+                    aria-label={`Cover color ${c}`}
                     className="h-10 rounded-lg cursor-pointer hover:ring-2 hover:ring-[var(--color-accent)] transition-all"
                     style={{ background: c }}
                     onClick={() => {
@@ -294,8 +301,8 @@ export function PageHeader({ emoji, cover, coverYPosition = 50, onEmojiChange, o
                 </button>
               )}
             </motion.div>
-          )}
-        </AnimatePresence>
+          </Popover.Content></Popover.Portal>
+        </Popover.Root>
       </div>
     </div>
   );

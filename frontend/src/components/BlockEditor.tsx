@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { EditorState, Selection, TextSelection, NodeSelection, type Transaction } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
-import { Schema, type MarkType, type Node as ProseMirrorNode, type NodeSpec } from "@tiptap/pm/model";
+import { Schema, DOMParser as ProseMirrorDOMParser, type MarkType, type Node as ProseMirrorNode, type NodeSpec } from "@tiptap/pm/model";
 import { baseKeymap, toggleMark, newlineInCode, splitBlockKeepMarks as splitTextBlock } from "@tiptap/pm/commands";
 import { splitListItemKeepMarks, liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 import { keymap } from "@tiptap/pm/keymap";
 import { schema as basicSchema } from "@tiptap/pm/schema-basic";
 import * as Y from "yjs";
 import { initProseMirrorDoc, prosemirrorToYXmlFragment, redoCommand, undoCommand, ySyncPlugin, yUndoPlugin } from "y-prosemirror";
-import { ArrowLeft, ArrowRight, ChevronRight, FileText } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight, FileText, MoreHorizontal, Focus, LockKeyhole, Upload, MessageSquare } from "lucide-react";
 
 import { SlashMenu, type SlashMenuRef } from "./SlashMenu";
 import { PageHeader } from "./PageHeader";
@@ -20,12 +20,16 @@ import { richNodes, richBlockType, createRichNode, RICH_TYPES, RICH_SLASH_ITEMS 
 import { createRichViews } from "@/lib/editor-rich-node-views";
 import { tableEditing, goToNextCell, isInTable } from "@tiptap/pm/tables";
 import { blockInteractions } from "@/lib/editor-block-interactions";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "./ui/dropdown-menu";
+import { ImportDialog } from "./ImportDialog";
+import { CommentsPanel } from "./CommentsPanel";
 import { Button } from "@/components/ui/button";
 import { useBlockStore } from "@/stores/block-store";
 import { useUIStore } from "@/stores/ui-store";
 import { usePageHistory } from "@/stores/page-history";
 import { useRecentsStore } from "@/stores/recents-store";
 import { cn } from "@/lib/utils";
+import { scheduleLocalWrite } from "@/lib/local-persistence";
 import { connectToRemote, getXmlFragment, getOrCreateDoc, persistPageState } from "@/lib/sync-engine";
 import { filterSlashItems, type SlashCommandItem } from "@/extensions/slash-commands";
 import type { Block, BlockProperties, BlockType } from "@/types";
@@ -591,6 +595,10 @@ function setColorMark(view: EditorView, markName: "text_color" | "highlight", co
 }
 
 export function BlockEditor({ pageId }: BlockEditorProps) {
+  const focusMode = useUIStore(s => s.focusMode);
+  const toggleFocusMode = useUIStore(s => s.toggleFocusMode);
+  const [importOpen, setImportOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const {
     blocks,
     createBlock,
@@ -653,7 +661,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     });
     return () => {
       cancelled = true;
-      void persistPageState(pageId);
+      void persistPageState(pageId).catch(() => {});
     };
   }, [pageId]);
 
@@ -739,13 +747,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       pm: node.toJSON(),
     };
 
-    const existing = saveTimers.current.get(id);
-    if (existing) clearTimeout(existing);
-    saveTimers.current.set(id, setTimeout(() => {
-      saveTimers.current.delete(id);
-      void updateBlock(id, { type, properties, position });
-    }, 350));
-  }, [updateBlock]);
+    scheduleLocalWrite(pageId, `editor:${id}`, () => updateBlock(id, { type, properties, position }), 350);
+  }, [pageId, updateBlock]);
 
   const persistDocument = useCallback((doc: ProseMirrorNode) => {
     doc.forEach((node, _offset, index) => {
@@ -1354,8 +1357,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const slashItems = slashState ? filterSlashItems(LOCAL_SLASH_ITEMS, slashState.query) : [];
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-1 border-b border-[var(--color-border)]/50 px-6 py-2 text-xs text-[var(--color-text-muted)]">
+    <div className="studio-editor relative flex h-full min-w-0 flex-col overflow-hidden">
+      <div className="studio-page-toolbar flex shrink-0 items-center gap-1 border-b border-[var(--color-border-subtle)] px-4 py-2 text-xs text-[var(--color-text-secondary)]">
         <div className="mr-1 flex items-center gap-0.5">
           <button
             onClick={() => {
@@ -1406,18 +1409,21 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         <span className="tabular-nums">
           {wordCount} {wordCount === 1 ? "word" : "words"}
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setLocked((value) => !value)}
-          className="h-7 px-2 text-xs"
-        >
-          {locked ? "Unlock" : "Lock"}
-        </Button>
+        {focusMode && <Button variant="ghost" size="sm" onClick={toggleFocusMode}><Focus size={14} />Exit focus mode</Button>}
+        <DropdownMenu><DropdownMenuTrigger asChild><button aria-label="Page actions" className="studio-icon-button"><MoreHorizontal size={16} /></button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => setLocked(value => !value)}><LockKeyhole size={14} />{locked ? 'Unlock page' : 'Lock page'}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={toggleFocusMode}><Focus size={14} />{focusMode ? 'Exit focus mode' : 'Enter focus mode'}</DropdownMenuItem>
+            <DropdownMenuItem disabled={locked} onSelect={() => setImportOpen(true)}><Upload size={14} />Import content</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setCommentsOpen(value => !value)}><MessageSquare size={14} />{commentsOpen ? 'Hide comments' : 'Comments'}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
       </div>
 
       <div className="motion-block-editor min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
       <PageHeader
+        disabled={locked}
         emoji={pageProps.emoji as string | undefined}
         cover={pageProps.cover as string | undefined}
         coverYPosition={pageProps.coverYPosition as number | undefined}
@@ -1432,8 +1438,8 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
       <div
         className={cn(
-          "mx-auto w-full max-w-[720px] shrink-0 px-8 pb-4",
-          !pageProps.emoji && !pageProps.cover ? "pt-10" : "pt-2",
+          "studio-document-column mx-auto w-full shrink-0 px-8 pb-4",
+          !pageProps.emoji && !pageProps.cover ? "pt-4" : "pt-2",
         )}
       >
         <input
@@ -1461,7 +1467,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         />
       </div>
 
-        <div className="motion-unified-editor mx-auto w-full max-w-[720px] px-12 pb-24">
+        <div className="motion-unified-editor studio-document-column mx-auto w-full px-8 pb-24">
           <div ref={editorHostRef} />
         </div>
       </div>
@@ -1493,6 +1499,15 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         onCopy={copySelection}
         onRefocus={refocusEditor}
       />
+      <ImportDialog open={importOpen} onOpenChange={setImportOpen} onImport={html => {
+        const view = editorViewRef.current;
+        if (!view || locked) return;
+        const container = document.createElement('div');
+        container.innerHTML = html;
+        const content = ProseMirrorDOMParser.fromSchema(stage1Schema).parse(container).content;
+        commitBlockTransaction(view, view.state.tr.insert(view.state.doc.content.size, content));
+      }} />
+      {commentsOpen && <div className="studio-comment-drawer"><CommentsPanel pageId={pageId} open={commentsOpen} onClose={() => setCommentsOpen(false)} /></div>}
     </div>
   );
 }
