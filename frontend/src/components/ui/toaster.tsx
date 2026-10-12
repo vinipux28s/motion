@@ -45,7 +45,7 @@ export function Toaster() {
   }, []);
 
   return (
-    <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none">
+    <div role="status" aria-live="polite" className="fixed bottom-12 right-4 z-[100] flex flex-col gap-2 pointer-events-none">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
@@ -54,9 +54,9 @@ export function Toaster() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.95 }}
             transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
-            className="pointer-events-auto flex items-center gap-3 rounded-lg
+            className="pointer-events-auto flex items-center gap-3 rounded-md
                        border border-[var(--color-border)] bg-[var(--color-surface-elevated)]
-                       px-4 py-3 shadow-lg backdrop-blur-xl min-w-[280px] max-w-[420px]"
+                       px-4 py-3 shadow-lg  min-w-[280px] max-w-[420px]"
           >
             <span className="text-sm text-[var(--color-text-secondary)] flex-1">
               {t.message}
@@ -78,6 +78,7 @@ export function Toaster() {
             )}
 
             <button
+              aria-label="Dismiss notification"
               onClick={() => dismiss(t.id)}
               className="rounded-md p-1 text-[var(--color-text-muted)]
                          hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]
