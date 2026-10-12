@@ -5,6 +5,13 @@ type SaveMode = "auto" | "interval" | "manual";
 type IntervalUnit = "minutes" | "hours" | "days";
 
 interface UIState {
+  commandPaletteOpen: boolean;
+  setCommandPaletteOpen: (open: boolean) => void;
+  sidebarOverlayOpen: boolean;
+  setSidebarOverlayOpen: (open: boolean) => void;
+  sidebarBeforeFocus: boolean;
+  editorFontSize: number;
+  setEditorFontSize: (size: number) => void;
   settingsOpen: boolean;
   sidebarCollapsed: boolean;
   sidebarLocked: boolean;
@@ -46,6 +53,7 @@ function applyTheme(theme: Theme) {
 // Initialize theme from localStorage on load
 const savedTheme = (localStorage.getItem("motion-theme") as Theme) || "dark";
 applyTheme(savedTheme);
+document.documentElement.style.setProperty("--editor-font-size", `${Number(localStorage.getItem("motion-editor-font-size")) || 16}px`);
 
 const savedSyncEnabled = localStorage.getItem("motion-remote-sync") === "true";
 const DEFAULT_SYNC_WS_URL = "ws://localhost:1234";
@@ -76,6 +84,17 @@ window
   });
 
 export const useUIStore = create<UIState>((set) => ({
+  commandPaletteOpen: false,
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+  sidebarOverlayOpen: false,
+  setSidebarOverlayOpen: (sidebarOverlayOpen) => set({ sidebarOverlayOpen }),
+  sidebarBeforeFocus: false,
+  editorFontSize: Number(localStorage.getItem("motion-editor-font-size")) || 16,
+  setEditorFontSize: (editorFontSize) => {
+    document.documentElement.style.setProperty("--editor-font-size", `${editorFontSize}px`);
+    localStorage.setItem("motion-editor-font-size", String(editorFontSize));
+    set({ editorFontSize });
+  },
   settingsOpen: false,
   sidebarCollapsed: false,
   sidebarLocked: true,
@@ -90,7 +109,9 @@ export const useUIStore = create<UIState>((set) => ({
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
   toggleSettings: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
-  toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  toggleSidebar: () => set((s) => window.matchMedia("(max-width: 999px)").matches
+    ? { sidebarOverlayOpen: !s.sidebarOverlayOpen }
+    : { sidebarCollapsed: !s.sidebarCollapsed }),
   toggleSidebarLock: () =>
     set((s) => {
       const newLocked = !s.sidebarLocked;
@@ -101,7 +122,9 @@ export const useUIStore = create<UIState>((set) => ({
       };
     }),
   setSidebarHovered: (hovered) => set({ sidebarHovered: hovered }),
-  toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode, sidebarCollapsed: !s.focusMode ? true : s.sidebarCollapsed })),
+  toggleFocusMode: () => set((s) => s.focusMode
+    ? { focusMode: false, sidebarCollapsed: s.sidebarBeforeFocus }
+    : { focusMode: true, sidebarBeforeFocus: s.sidebarCollapsed, sidebarCollapsed: true, sidebarOverlayOpen: false }),
   setTheme: (theme) => {
     applyTheme(theme);
     set({ theme });
