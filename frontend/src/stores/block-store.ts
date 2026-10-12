@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Block, BlockProperties, BlockType } from '../types';
 import * as bridge from '../lib/tauri-bridge';
+import { trackLocalWrite } from '../lib/local-persistence';
 import {
   deleteWorkspaceTreePage,
   readWorkspaceTreePages,
@@ -171,18 +172,19 @@ export const useBlockStore = create<BlockState>((set, get) => ({
   setActivePageId: (pageId) => set({ activePageId: pageId }),
 
   createBlock: async (params) => {
+    const id = params.id ?? crypto.randomUUID();
     const siblings = get().getChildren(params.parentId ?? '');
     const position = params.position ?? siblings.length;
     const properties = JSON.stringify(params.properties ?? { text: '' });
 
-    const block = await bridge.createBlock({
-      id: params.id,
+    const block = await trackLocalWrite(params.type === 'page' ? id : params.parentId ?? id, `create:${id}`, () => bridge.createBlock({
+      id,
       parentId: params.parentId,
       blockType: params.type,
       properties,
       position,
       workspaceId: params.workspaceId,
-    });
+    }));
 
     const blocks = new Map(get().blocks);
     blocks.set(block.id, block);
@@ -218,14 +220,7 @@ export const useBlockStore = create<BlockState>((set, get) => ({
       ? JSON.stringify(changes.properties)
       : undefined;
 
-    await bridge.updateBlock({
-      id,
-      blockType: changes.type,
-      properties,
-      position: changes.position,
-    });
-
-    // Optimistic update
+    // Apply metadata immediately; a failed disk write must not discard in-memory edits.
     const blocks = new Map(get().blocks);
     const updated = {
       ...existing,
@@ -236,6 +231,11 @@ export const useBlockStore = create<BlockState>((set, get) => ({
     };
     blocks.set(id, updated);
     set({ blocks });
+
+    const pageId = existing.type === 'page' ? id : existing.parent_id ?? id;
+    void trackLocalWrite(pageId, `metadata:${id}`, () => bridge.updateBlock({
+      id, blockType: changes.type, properties, position: changes.position,
+    })).catch(() => {});
 
     // Update pages list if it's a root page
     if (existing.type === 'page' && !existing.parent_id) {
