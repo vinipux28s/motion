@@ -1,6 +1,6 @@
 use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, Database,
-    DatabaseBackend, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Statement,
+    ConnectOptions, DatabaseBackend, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Statement,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -61,22 +61,18 @@ pub async fn open_db(path: &PathBuf) -> Result<DatabaseConnection, sea_orm::DbEr
     let path_str = path.to_string_lossy().replace('\\', "/");
     let url = format!("sqlite:///{}?mode=rwc", path_str);
 
-    let conn = Database::connect(&url).await?;
-
-    // Performance pragmas
-    conn.execute(Statement::from_string(
-        DatabaseBackend::Sqlite,
-        "PRAGMA journal_mode = WAL;\
-         PRAGMA synchronous = NORMAL;\
-         PRAGMA foreign_keys = ON;\
-         PRAGMA busy_timeout = 5000;\
-         PRAGMA cache_size = -20000;\
-         PRAGMA mmap_size = 268435456;\
-         PRAGMA temp_store = MEMORY;\
-         PRAGMA page_size = 4096;"
-            .to_owned(),
-    ))
-    .await?;
+    let mut options = ConnectOptions::new(url);
+    // SQLx applies these to every pooled connection when it opens.
+    options.map_sqlx_sqlite_opts(|opts| {
+        opts.pragma("journal_mode", "WAL")
+            .pragma("synchronous", "NORMAL")
+            .pragma("foreign_keys", "ON")
+            .pragma("busy_timeout", "5000")
+            .pragma("cache_size", "-64000")
+            .pragma("mmap_size", "2147483648")
+            .pragma("temp_store", "MEMORY")
+    });
+    let conn = Database::connect(options).await?;
 
     run_migrations(&conn).await?;
     Ok(conn)
@@ -533,6 +529,30 @@ pub async fn get_yjs_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn sqlite_connection_applies_per_connection_pragmas() {
+        let path = std::env::temp_dir().join(format!("motion-pragmas-{}.db", Uuid::new_v4()));
+        let conn = open_db(&path).await.unwrap();
+        for (pragma, expected) in [
+            ("journal_mode", "wal"),
+            ("synchronous", "1"),
+            ("cache_size", "-64000"),
+            // SQLite's Windows build caps the effective mapping at 2 GiB minus 64 KiB.
+            ("mmap_size", "2147418112"),
+            ("temp_store", "2"),
+        ] {
+            let row = conn.query_one(Statement::from_string(DatabaseBackend::Sqlite, format!("PRAGMA {pragma}"))).await.unwrap().unwrap();
+            let actual: String = if pragma == "journal_mode" { row.try_get("", pragma).unwrap() } else {
+                row.try_get::<i64>("", pragma).unwrap().to_string()
+            };
+            assert_eq!(actual, expected, "{pragma}");
+        }
+        drop(conn);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{}", path.display(), suffix));
+        }
+    }
 
     #[tokio::test]
     async fn block_creation_preserves_client_ids_and_supports_legacy_callers() {
