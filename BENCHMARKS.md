@@ -38,3 +38,16 @@ The current `open_db` source submits WAL, synchronous, foreign-key, cache, mmap,
 5. For memory, sum Windows working sets for the Rust process and its WebView2 process group, retaining the renderer as a separate number.
 
 This is a **debug, local-machine baseline**, not a release-package or cross-device result. The 11.8-second first launch is a single cold observation and needs repeated cold-start measurement before attributing it to one subsystem. No Phase 2 optimization is included in this commit.
+
+## Phase 2 follow-up — 2026-11-02
+
+After raw Tauri binary IPC and per-connection SQLite PRAGMAs, the same 262,166-byte encoded Yjs update was saved and loaded through the native WebView and SeaORM path. The run used a disposable database, one warm-up pair, then 20 timed save/load pairs. It remains a debug-build, end-to-end IPC measurement; the two changes were not benchmarked separately.
+
+| Operation | Phase 1 median / p95 | Phase 2 median / p95 | Median change |
+| --- | ---: | ---: | ---: |
+| Save | 100.3 / 121.0 ms | 38.8 / 53.9 ms | 2.6× faster |
+| Load | 59.6 / 78.3 ms | 22.9 / 41.9 ms | 2.6× faster |
+
+The SeaORM connection test observed `journal_mode=wal`, `synchronous=1` (NORMAL), `cache_size=-64000`, `temp_store=2` (MEMORY), and an effective `mmap_size=2147418112` bytes. The requested 2 GiB mapping was capped 64 KiB lower by this SQLite build. The app submits these settings through SQLx connection options for every pooled connection.
+
+The editor uses one ProseMirror document, so it has no per-block React virtualizer or React block renderer to unmount or memoize. TanStack Virtual operates on the sidebar page tree with `overscan=8`; Phase 2 memoized those visible page rows and narrowed their store subscriptions. No post-change renderer-memory result was collected, so no RAM reduction is claimed.
