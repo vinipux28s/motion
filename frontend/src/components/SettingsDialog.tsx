@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import {
   Settings,
   Keyboard,
@@ -44,17 +44,18 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl p-0 gap-0 overflow-hidden">
+      <DialogContent className="studio-settings max-w-[800px] p-0 gap-0 overflow-hidden">
         <DialogHeader className="px-6 pt-6 pb-4">
           <DialogTitle>Settings</DialogTitle>
         </DialogHeader>
 
-        <div className="flex border-t border-[var(--color-border)] min-h-[400px]">
+        <div className="flex border-t border-[var(--color-border)] min-h-[360px] max-h-[70vh]">
           {/* ── Tab nav ─────────────────────────── */}
-          <nav className="w-48 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg)] p-2">
+          <nav aria-label="Settings sections" className="w-44 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg)] p-2">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
+                aria-current={activeTab === tab.id ? "page" : undefined}
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors duration-75",
@@ -83,65 +84,48 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 }
 
 function GeneralTab() {
-  const { saveMode, setSaveMode, saveInterval, setSaveInterval, saveIntervalUnit, setSaveIntervalUnit } = useUIStore();
-
+  const enabled = useUIStore(s => s.remoteSyncEnabled);
+  const setEnabled = useUIStore(s => s.setRemoteSyncEnabled);
+  const url = useUIStore(s => s.remoteSyncUrl);
+  const setUrl = useUIStore(s => s.setRemoteSyncUrl);
+  const [draft, setDraft] = useState(url);
+  const [error, setError] = useState("");
+  useEffect(() => setDraft(url), [url]);
   return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-sm font-medium text-[var(--color-text)] mb-1">
-          Save behaviour
-        </h3>
-        <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
-          Choose how and when documents are persisted.
-        </p>
-
-        {/* ── Mode selector ────────────────────── */}
-        <select
-          value={saveMode}
-          onChange={(e) => setSaveMode(e.target.value as "auto" | "interval" | "manual")}
-          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
-                     px-3 py-1.5 text-sm text-[var(--color-text)]
-                     outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50 w-full"
-        >
-          <option value="auto">Auto-save (as you type)</option>
-          <option value="interval">Save every…</option>
-          <option value="manual">Manual save only</option>
-        </select>
-
-        {/* ── Cascading interval inputs ─────────── */}
-        {saveMode === "interval" && (
-          <div className="flex items-center gap-2 mt-3">
-            <span className="text-sm text-[var(--color-text-secondary)]">Every</span>
-            <input
-              type="number"
-              min={1}
-              max={999}
-              value={saveInterval}
-              onChange={(e) => setSaveInterval(Math.max(1, Number(e.target.value)))}
-              className="w-16 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
-                         px-2 py-1.5 text-sm text-[var(--color-text)] text-center
-                         outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50"
-            />
-            <select
-              value={saveIntervalUnit}
-              onChange={(e) => setSaveIntervalUnit(e.target.value as "minutes" | "hours" | "days")}
-              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
-                         px-3 py-1.5 text-sm text-[var(--color-text)]
-                         outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50"
-            >
-              <option value="minutes">minute(s)</option>
-              <option value="hours">hour(s)</option>
-              <option value="days">day(s)</option>
-            </select>
-          </div>
-        )}
-      </div>
+    <div className="space-y-8">
+      <section className="space-y-2">
+        <h3 className="text-sm font-semibold">Automatic saving</h3>
+        <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">Motion saves your changes on this device automatically. You can keep writing without an internet connection.</p>
+        <p className="text-xs text-[var(--color-text-secondary)]">The document status shows when saving finishes and offers a retry if a write fails.</p>
+      </section>
+      <section className="space-y-3">
+        <div className="flex items-start justify-between gap-4">
+          <div><h3 className="text-sm font-semibold">Remote sync</h3><p className="text-sm text-[var(--color-text-secondary)] mt-1">Optionally connect to your sync server.</p></div>
+          <input type="checkbox" role="switch" aria-label="Remote sync" checked={enabled} onChange={event => setEnabled(event.target.checked)} className="h-5 w-5 accent-[var(--color-accent)] mt-1" />
+        </div>
+        {enabled && <details open className="studio-settings-details">
+          <summary className="text-sm py-2 cursor-pointer">Connection details</summary>
+          <label htmlFor="sync-endpoint" className="block text-xs my-2">Sync server address</label>
+          <form onSubmit={event => {
+            event.preventDefault();
+            try {
+              const parsed = new URL(draft);
+              if (!["ws:", "wss:", "http:", "https:"].includes(parsed.protocol)) throw new Error();
+              setUrl(draft); setError("");
+            } catch { setError("Enter a valid ws:// or wss:// server address."); }
+          }} className="space-y-3">
+            <input id="sync-endpoint" value={draft} onChange={event => setDraft(event.target.value)} aria-invalid={!!error} aria-describedby={error ? "sync-address-error" : undefined} className="studio-input w-full" spellCheck={false} />
+            {error && <p id="sync-address-error" role="alert" className="text-xs text-[var(--color-danger)]">{error}</p>}
+            <button type="submit" className="studio-primary-button">Apply address</button>
+          </form>
+        </details>}
+      </section>
     </div>
   );
 }
 
 function AppearanceTab() {
-  const { theme, setTheme } = useUIStore();
+  const { theme, setTheme, editorFontSize, setEditorFontSize } = useUIStore();
 
   const themes = [
     { id: "dark" as const, label: "Dark", icon: Moon },
@@ -186,10 +170,10 @@ function AppearanceTab() {
         <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
           Adjust editor font size.
         </p>
-        <select className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-sm text-[var(--color-text)] outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50">
+        <select aria-label="Editor font size" value={editorFontSize} onChange={event => setEditorFontSize(Number(event.target.value))} className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-sm text-[var(--color-text)] outline-none focus:ring-2 focus:ring-[var(--color-accent)]/50">
           <option value="14">14px</option>
-          <option value="15">15px (default)</option>
-          <option value="16">16px</option>
+          <option value="15">15px</option>
+          <option value="16">16px (default)</option>
           <option value="18">18px</option>
         </select>
       </div>
@@ -205,10 +189,18 @@ function ShortcutsTab() {
   const handleStartEdit = useCallback((id: ShortcutId) => {
     setEditingId(id);
     setListeningKeys("Press a key combo...");
+  }, []);
 
+  useEffect(() => {
+    if (!editingId) return;
     const handler = (e: KeyboardEvent) => {
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') {
+        setEditingId(null);
+        setListeningKeys(null);
+        return;
+      }
 
       // Ignore modifier-only presses
       if (["Control", "Meta", "Shift", "Alt"].includes(e.key)) return;
@@ -220,21 +212,20 @@ function ShortcutsTab() {
         alt: e.altKey || undefined,
       };
 
-      updateBinding(id, binding);
+      updateBinding(editingId, binding);
       setEditingId(null);
       setListeningKeys(null);
-      window.removeEventListener("keydown", handler);
     };
 
-    // Small delay to avoid capturing the click event
-    setTimeout(() => window.addEventListener("keydown", handler), 50);
-  }, [updateBinding]);
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
+  }, [editingId, updateBinding]);
 
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between mb-4">
         <p className="text-xs text-[var(--color-text-tertiary)]">
-          Click a shortcut to rebind. On Windows, ⌘ is Ctrl.
+          Choose a shortcut, then press your preferred combination. Escape cancels.
         </p>
         <button
           onClick={resetToDefaults}
@@ -255,6 +246,7 @@ function ShortcutsTab() {
             {shortcut.label}
           </span>
           <button
+            aria-label={`Rebind ${shortcut.label}`}
             onClick={() => handleStartEdit(shortcut.id)}
             className={cn(
               "px-2 py-0.5 rounded-md text-xs font-mono transition-colors cursor-pointer",
@@ -279,7 +271,7 @@ function AboutTab() {
       <div className="flex items-center gap-4">
         <div
           className="flex h-12 w-12 items-center justify-center rounded-xl
-                     bg-[var(--color-accent)] text-xl font-bold text-white"
+                     bg-[var(--color-accent-muted)] text-xl font-bold text-[var(--color-accent)]"
         >
           M
         </div>
@@ -297,10 +289,10 @@ function AboutTab() {
 
       <div className="text-sm text-[var(--color-text-secondary)] space-y-2">
         <p>
-          A modern block-based editor built with Tauri, React, and TipTap.
+          A local-first workspace for writing and organizing your documents.
         </p>
         <p className="text-xs text-[var(--color-text-tertiary)]">
-          Powered by SeaORM • Tailwind CSS • Framer Motion
+          Your documents stay available on this device when you’re offline.
         </p>
       </div>
     </div>

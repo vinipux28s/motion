@@ -1,7 +1,7 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useMemo } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Sidebar } from './components/Sidebar';
 import { BlockEditor } from './components/BlockEditor';
 import { TabBar } from './components/TabBar';
@@ -13,12 +13,15 @@ import { useBlockStore } from './stores/block-store';
 import { useWorkspaceStore } from './stores/workspace-store';
 import { useUIStore } from './stores/ui-store';
 import { useTabStore } from './stores/tab-store';
-import { startSyncLoop, stopSyncLoop } from './lib/sync-engine';
+import { connectWorkspaceTree, startSyncLoop, stopSyncLoop } from './lib/sync-engine';
+import { queueLinkedBlockFocus } from './lib/editor-block-menu';
 import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
 import { useLocalStorage } from './hooks/use-local-storage';
 import {
   TooltipProvider,
 } from './components/ui/tooltip';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from './components/ui/dialog';
+import { useMediaQuery } from './hooks/use-media-query';
 import { Toaster } from './components/ui/toaster';
 import { MotionModalProvider } from './components/ui/modal';
 
@@ -34,18 +37,30 @@ const queryClient = new QueryClient({
 function AppLayout() {
   const activePageId = useBlockStore((s) => s.activePageId);
   const blocks = useBlockStore((s) => s.blocks);
-  useWorkspaceStore((s) => s.activeWorkspaceId);
+  const applyWorkspaceTreePages = useBlockStore((s) => s.applyWorkspaceTreePages);
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   useKeyboardShortcuts();
 
   const settingsOpen = useUIStore((s) => s.settingsOpen);
   const closeSettings = useUIStore((s) => s.closeSettings);
   const remoteSyncEnabled = useUIStore((s) => s.remoteSyncEnabled);
+  const remoteSyncUrl = useUIStore((s) => s.remoteSyncUrl);
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
-  const sidebarHovered = useUIStore((s) => s.sidebarHovered);
-  const setSidebarHovered = useUIStore((s) => s.setSidebarHovered);
+  const focusMode = useUIStore(s => s.focusMode);
+  const narrow = useMediaQuery("(max-width: 999px)");
+  const overlayOpen = useUIStore(s => s.sidebarOverlayOpen);
+  const setOverlayOpen = useUIStore(s => s.setSidebarOverlayOpen);
 
   const openTab = useTabStore((s) => s.openTab);
   const updateTabMeta = useTabStore((s) => s.updateTabMeta);
+  const workspacePages = useMemo(
+    () => Array.from(blocks.values()).filter((block) => block.workspace_id === activeWorkspaceId && block.type === 'page'),
+    [activeWorkspaceId, blocks],
+  );
+  const workspaceTreeSeedKey = useMemo(
+    () => workspacePages.map((page) => `${page.id}:${page.parent_id ?? ''}:${page.position}`).join('|'),
+    [workspacePages],
+  );
 
   // Auto-open a tab when a page is opened
   useEffect(() => {
@@ -83,6 +98,7 @@ function AppLayout() {
         const match = raw.match(/motion:\/\/page\/([a-zA-Z0-9-]+)/);
         if (match?.[1]) {
           const pageId = match[1];
+          queueLinkedBlockFocus(raw, pageId);
           useBlockStore.getState().setActivePageId(pageId);
         }
       } catch { /* ignore malformed deep links */ }
@@ -90,7 +106,7 @@ function AppLayout() {
     return () => { unlisten?.(); };
   }, []);
 
-  const showFloatingSidebar = sidebarCollapsed && sidebarHovered;
+  const hideSidebar = sidebarCollapsed || narrow || focusMode;
 
   const [sidebarWidth, setSidebarWidth] = useLocalStorage('sidebar-width', 260);
   const isResizing = useRef(false);
@@ -133,12 +149,36 @@ function AppLayout() {
     return () => stopSyncLoop();
   }, [remoteSyncEnabled]);
 
+  useEffect(() => {
+    if (!remoteSyncEnabled || !activeWorkspaceId) return;
+
+    let cleanup: (() => void) | null = null;
+    let cancelled = false;
+
+    void connectWorkspaceTree(activeWorkspaceId, remoteSyncUrl, workspacePages, (pages) => {
+      applyWorkspaceTreePages(activeWorkspaceId, pages);
+    }).then((disconnect) => {
+      if (cancelled) {
+        disconnect();
+        return;
+      }
+      cleanup = disconnect;
+    });
+
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, [activeWorkspaceId, applyWorkspaceTreePages, remoteSyncEnabled, remoteSyncUrl, workspaceTreeSeedKey]);
+
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex h-screen overflow-hidden bg-[var(--color-bg)]">
         {/* ── Sidebar ─────────────────── */}
         <motion.div
-          animate={{ width: sidebarCollapsed ? 0 : sidebarWidth }}
+          animate={{ width: hideSidebar ? 0 : sidebarWidth }}
+          inert={hideSidebar}
+          aria-hidden={hideSidebar}
           transition={{ duration: 0.08, ease: 'easeOut' }}
           className="relative shrink-0 overflow-hidden"
         >
@@ -148,50 +188,32 @@ function AppLayout() {
         </motion.div>
 
         {/* ── Resize handle ────────────── */}
-        {!sidebarCollapsed && (
+        {!hideSidebar && (
           <div
             className="w-1 shrink-0 cursor-col-resize group relative
                        hover:bg-[var(--color-accent)]/30 active:bg-[var(--color-accent)]/50
                        transition-colors duration-150"
+            role="separator" aria-label="Resize sidebar" aria-orientation="vertical" tabIndex={0}
+            aria-valuemin={200} aria-valuemax={400} aria-valuenow={sidebarWidth}
+            onKeyDown={event => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setSidebarWidth(Math.max(200, Math.min(400, sidebarWidth + (event.key === "ArrowRight" ? 16 : -16)))); } }}
             onMouseDown={handleResizeStart}
           >
             <div className="absolute inset-y-0 -left-1 -right-1" />
           </div>
         )}
 
-        {/* ── Floating sidebar (shows on hover when triggered from TabBar button) ── */}
-        <AnimatePresence>
-          {showFloatingSidebar && (
-            <>
-              {/* Backdrop overlay */}
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="fixed inset-0 z-40 bg-black/20"
-                onClick={() => setSidebarHovered(false)}
-              />
-              {/* Floating sidebar panel */}
-              <motion.div
-                initial={{ x: -sidebarWidth, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: -sidebarWidth, opacity: 0 }}
-                transition={{ duration: 0.12, ease: 'easeOut' }}
-                className="fixed top-0 left-0 h-full z-50 shadow-2xl"
-                style={{ width: sidebarWidth }}
-                onMouseLeave={() => setSidebarHovered(false)}
-              >
-                <Sidebar />
-              </motion.div>
-            </>
-          )}
-        </AnimatePresence>
+        <Dialog open={overlayOpen && narrow && !focusMode} onOpenChange={setOverlayOpen}>
+          <DialogContent onCloseAutoFocus={event => { event.preventDefault(); document.querySelector<HTMLElement>("[data-sidebar-toggle]")?.focus(); }} className="studio-sidebar-overlay fixed left-0 top-0 translate-x-0 translate-y-0 h-dvh max-h-none w-[300px] max-w-[85vw] p-0 gap-0 rounded-none" aria-describedby="sidebar-description">
+            <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
+            <DialogDescription id="sidebar-description" className="sr-only">Find a document or manage your workspace.</DialogDescription>
+            <Sidebar />
+          </DialogContent>
+        </Dialog>
 
         {/* ── Main content ─────────────── */}
-        <main className="flex-1 flex flex-col overflow-hidden relative">
+        <main className="min-w-0 flex-1 flex flex-col overflow-hidden relative">
           {/* Tab bar (includes sidebar toggle) */}
-          <TabBar />
+          {!focusMode && <TabBar />}
 
           {activePageId ? (
             <div className="flex-1 flex flex-col overflow-hidden">

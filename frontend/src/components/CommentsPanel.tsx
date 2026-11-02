@@ -44,11 +44,12 @@ export function CommentsPanel({
     <AnimatePresence>
       {open && (
         <motion.div
+          role="region" aria-label="Page comments"
           initial={{ width: 0, opacity: 0 }}
           animate={{ width: 320, opacity: 1 }}
           exit={{ width: 0, opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="shrink-0 border-l border-[var(--color-border)] bg-[var(--color-bg)] overflow-hidden"
+          className="shrink-0 border-l border-[var(--color-border)] bg-[var(--color-surface-elevated)] overflow-hidden"
         >
           <div className="w-80 h-full flex flex-col">
             {/* Header */}
@@ -65,6 +66,7 @@ export function CommentsPanel({
                 )}
               </div>
               <button
+                aria-label="Close comments"
                 onClick={onClose}
                 className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
               >

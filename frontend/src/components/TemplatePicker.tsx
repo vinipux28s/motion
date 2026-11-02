@@ -19,6 +19,7 @@ export function TemplatePicker({ open, onOpenChange, onSelect }: TemplatePickerP
         <DialogHeader>
           <DialogTitle>Choose a template</DialogTitle>
         </DialogHeader>
+        <p className="text-sm text-[var(--color-text-secondary)]">Choose a starting point. You can change every part of it.</p>
         <div className="grid grid-cols-2 gap-2 max-h-80 overflow-y-auto py-1">
           {PAGE_TEMPLATES.map((tpl) => (
             <button
@@ -27,7 +28,7 @@ export function TemplatePicker({ open, onOpenChange, onSelect }: TemplatePickerP
                 onSelect(tpl);
                 onOpenChange(false);
               }}
-              className="flex items-start gap-3 rounded-lg border border-[var(--color-border)]
+              className="flex items-start gap-3 rounded-md border border-[var(--color-border)]
                          p-3 text-left hover:bg-[var(--color-sidebar-hover)]
                          hover:border-[var(--color-accent)]/50 transition-colors cursor-pointer"
             >

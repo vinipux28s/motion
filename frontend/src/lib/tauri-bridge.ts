@@ -32,6 +32,7 @@ export async function getBlock(id: string): Promise<Block> {
 }
 
 export async function createBlock(params: {
+  id?: string;
   parentId?: string | null;
   blockType: string;
   properties: string;
@@ -39,6 +40,7 @@ export async function createBlock(params: {
   workspaceId: string;
 }): Promise<Block> {
   return invoke<Block>('create_block', {
+    id: params.id ?? null,
     parentId: params.parentId ?? null,
     blockType: params.blockType,
     properties: params.properties,

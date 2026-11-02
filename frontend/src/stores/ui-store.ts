@@ -5,6 +5,13 @@ type SaveMode = "auto" | "interval" | "manual";
 type IntervalUnit = "minutes" | "hours" | "days";
 
 interface UIState {
+  commandPaletteOpen: boolean;
+  setCommandPaletteOpen: (open: boolean) => void;
+  sidebarOverlayOpen: boolean;
+  setSidebarOverlayOpen: (open: boolean) => void;
+  sidebarBeforeFocus: boolean;
+  editorFontSize: number;
+  setEditorFontSize: (size: number) => void;
   settingsOpen: boolean;
   sidebarCollapsed: boolean;
   sidebarLocked: boolean;
@@ -46,14 +53,27 @@ function applyTheme(theme: Theme) {
 // Initialize theme from localStorage on load
 const savedTheme = (localStorage.getItem("motion-theme") as Theme) || "dark";
 applyTheme(savedTheme);
+document.documentElement.style.setProperty("--editor-font-size", `${Number(localStorage.getItem("motion-editor-font-size")) || 16}px`);
 
 const savedSyncEnabled = localStorage.getItem("motion-remote-sync") === "true";
-const savedSyncUrl = localStorage.getItem("motion-remote-sync-url")
-  || import.meta.env.VITE_SYNC_HUB_URL
-  || "http://localhost:5000/hubs/sync";
+const DEFAULT_SYNC_WS_URL = "ws://localhost:1234";
+const savedSyncUrl = normalizeSyncUrl(
+  localStorage.getItem("motion-remote-sync-url")
+  || import.meta.env.VITE_SYNC_WS_URL
+  || DEFAULT_SYNC_WS_URL,
+);
+localStorage.setItem("motion-remote-sync-url", savedSyncUrl);
 const savedSaveMode = (localStorage.getItem("motion-save-mode") as SaveMode) || "auto";
 const savedSaveInterval = Number(localStorage.getItem("motion-save-interval")) || 5;
 const savedSaveIntervalUnit = (localStorage.getItem("motion-save-interval-unit") as IntervalUnit) || "minutes";
+
+function normalizeSyncUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.includes("/hubs/sync")) return DEFAULT_SYNC_WS_URL;
+  if (trimmed.startsWith("http://")) return `ws://${trimmed.slice("http://".length)}`;
+  if (trimmed.startsWith("https://")) return `wss://${trimmed.slice("https://".length)}`;
+  return trimmed;
+}
 
 // Listen for system theme changes
 window
@@ -64,6 +84,17 @@ window
   });
 
 export const useUIStore = create<UIState>((set) => ({
+  commandPaletteOpen: false,
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+  sidebarOverlayOpen: false,
+  setSidebarOverlayOpen: (sidebarOverlayOpen) => set({ sidebarOverlayOpen }),
+  sidebarBeforeFocus: false,
+  editorFontSize: Number(localStorage.getItem("motion-editor-font-size")) || 16,
+  setEditorFontSize: (editorFontSize) => {
+    document.documentElement.style.setProperty("--editor-font-size", `${editorFontSize}px`);
+    localStorage.setItem("motion-editor-font-size", String(editorFontSize));
+    set({ editorFontSize });
+  },
   settingsOpen: false,
   sidebarCollapsed: false,
   sidebarLocked: true,
@@ -78,7 +109,9 @@ export const useUIStore = create<UIState>((set) => ({
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
   toggleSettings: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
-  toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  toggleSidebar: () => set((s) => window.matchMedia("(max-width: 999px)").matches
+    ? { sidebarOverlayOpen: !s.sidebarOverlayOpen }
+    : { sidebarCollapsed: !s.sidebarCollapsed }),
   toggleSidebarLock: () =>
     set((s) => {
       const newLocked = !s.sidebarLocked;
@@ -89,7 +122,9 @@ export const useUIStore = create<UIState>((set) => ({
       };
     }),
   setSidebarHovered: (hovered) => set({ sidebarHovered: hovered }),
-  toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode, sidebarCollapsed: !s.focusMode ? true : s.sidebarCollapsed })),
+  toggleFocusMode: () => set((s) => s.focusMode
+    ? { focusMode: false, sidebarCollapsed: s.sidebarBeforeFocus }
+    : { focusMode: true, sidebarBeforeFocus: s.sidebarCollapsed, sidebarCollapsed: true, sidebarOverlayOpen: false }),
   setTheme: (theme) => {
     applyTheme(theme);
     set({ theme });
@@ -99,8 +134,9 @@ export const useUIStore = create<UIState>((set) => ({
     set({ remoteSyncEnabled: enabled });
   },
   setRemoteSyncUrl: (url) => {
-    localStorage.setItem("motion-remote-sync-url", url);
-    set({ remoteSyncUrl: url });
+    const normalized = normalizeSyncUrl(url);
+    localStorage.setItem("motion-remote-sync-url", normalized);
+    set({ remoteSyncUrl: normalized });
   },
   setSaveMode: (mode) => {
     localStorage.setItem("motion-save-mode", mode);

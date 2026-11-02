@@ -21,7 +21,7 @@ Framework: Tauri v2 (Rust). Replaces the heavy "Electron Tax" by using the OS's 
 
 Local Data Caching: SQLite, managed via SeaORM. Acts as the local vault for Yjs binary update logs.
 
-Formula Engine: deno_core embedded in Rust. Executes custom "Pro User" JavaScript formulas in an isolated, secure V8 sandbox in microseconds.
+Formula Engine: deno_core embedded in Rust. Executes custom JavaScript formulas in an isolated, secure V8 sandbox in microseconds.
 
 OS Integrations: Deep linking (motion://), native file system access, and native OS notifications.
 

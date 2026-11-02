@@ -63,6 +63,7 @@ pub async fn get_block(db: State<'_, DbState>, id: String) -> CmdResult<BlockRow
 #[tauri::command]
 pub async fn create_block(
     db: State<'_, DbState>,
+    id: Option<String>,
     parent_id: Option<String>,
     block_type: String,
     properties: String,
@@ -71,6 +72,7 @@ pub async fn create_block(
 ) -> CmdResult<BlockRow> {
     Ok(db::create_block(
         &db.0,
+        id.as_deref(),
         parent_id.as_deref(),
         &block_type,
         &properties,

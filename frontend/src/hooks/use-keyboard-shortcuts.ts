@@ -60,6 +60,7 @@ export function useKeyboardShortcuts() {
 
   useEffect(() => {
     const actionMap: Record<string, { action: () => void; global: boolean }> = {
+      commandPalette: { action: () => { const ui = useUIStore.getState(); ui.setCommandPaletteOpen(!ui.commandPaletteOpen); }, global: true },
       newPage: { action: handleCreatePage, global: true },
       prevPage: { action: () => handleNavigatePages(-1), global: true },
       nextPage: { action: () => handleNavigatePages(1), global: true },
@@ -74,11 +75,14 @@ export function useKeyboardShortcuts() {
     };
 
     const handler = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph')) return;
       const target = e.target as HTMLElement;
       const isInputFocused =
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
         target.isContentEditable;
+      // A saved global shortcut must never consume ordinary typing.
+      if (isInputFocused && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) return;
 
       for (const shortcut of shortcuts) {
         if (matchesBinding(e, shortcut.binding)) {

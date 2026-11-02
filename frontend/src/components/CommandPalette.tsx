@@ -1,270 +1,128 @@
-import { useEffect, useState, useCallback, useRef } from "react";
-import { Command } from "cmdk";
-import { AnimatePresence, motion } from "framer-motion";
-import {
-  FileText,
-  Plus,
-  Search,
-  Settings,
-  Moon,
-  Sun,
-  Monitor,
-} from "lucide-react";
-import { useWorkspaceStore } from "@/stores/workspace-store";
-import { useBlockStore } from "@/stores/block-store";
-import { useUIStore } from "@/stores/ui-store";
-import type { Block, BlockProperties } from "@/types";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Command } from 'cmdk';
+import { FileText, Plus, Search, Settings, Sun, Moon, Focus, AlertCircle } from 'lucide-react';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
+import { Kbd } from './ui/kbd';
+import { useUIStore } from '@/stores/ui-store';
+import { useBlockStore } from '@/stores/block-store';
+import { useWorkspaceStore } from '@/stores/workspace-store';
+import { useShortcutStore, formatBinding } from '@/stores/shortcut-store';
+import * as bridge from '@/lib/tauri-bridge';
+import type { Block } from '@/types';
+
+function title(block: Block) {
+  try { return String(JSON.parse(block.properties).text || 'Untitled'); }
+  catch { return 'Untitled'; }
+}
+interface SearchResult { page: Block; path: string; snippet?: string }
 
 export function CommandPalette() {
-  const [open, setOpen] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
-  const pages = useBlockStore((s) => s.pages);
-  const { createBlock, openPage } = useBlockStore();
-
-  // ⌘+K to toggle
+  const open = useUIStore(s => s.commandPaletteOpen);
+  const setOpen = useUIStore(s => s.setCommandPaletteOpen);
+  const workspaceId = useWorkspaceStore(s => s.activeWorkspaceId);
+  const workspace = useWorkspaceStore(s => s.workspaces.find(w => w.id === s.activeWorkspaceId));
+  const blocks = useBlockStore(s => s.blocks);
+  const shortcuts = useShortcutStore(s => s.shortcuts);
+  const binding = (id: string) => shortcuts.find(s => s.id === id)?.binding;
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const trigger = useRef<HTMLElement | null>(null);
+  const pages = useMemo(() => Array.from(blocks.values()).filter(b => b.type === 'page' && b.workspace_id === workspaceId), [blocks, workspaceId]);
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault();
-        setOpen((prev) => !prev);
-      }
-      if (e.key === "Escape") {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []);
-
-  const handleCreatePage = useCallback(async () => {
-    if (!activeWorkspaceId) return;
-    const page = await createBlock({
-      type: "page",
-      properties: { text: "Untitled" },
-      workspaceId: activeWorkspaceId,
-    });
-    openPage(activeWorkspaceId, page.id);
+    if (open) {
+      trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setQuery(''); setError('');
+    }
+  }, [open]);
+  useEffect(() => {
+    if (!open || !workspaceId || !query.trim()) { setResults([]); setLoading(false); return; }
+    let cancelled = false;
+    setLoading(true); setError(''); setResults([]);
+    const timer = setTimeout(async () => {
+      try {
+        const matches = await bridge.searchBlocks(workspaceId, query.trim());
+        const cache = new Map(blocks);
+        const documents = new Map<string, SearchResult>();
+        for (const match of matches) {
+          cache.set(match.id, match);
+          let current: Block | undefined = match;
+          const ancestors: Block[] = [];
+          const seen = new Set<string>();
+          while (current && !seen.has(current.id) && seen.size < 30) {
+            seen.add(current.id);
+            if (current.type === 'page') ancestors.unshift(current);
+            if (!current.parent_id) break;
+            const parent: Block = cache.get(current.parent_id) ?? await bridge.getBlock(current.parent_id);
+            if (!parent || parent.workspace_id !== workspaceId) break;
+            cache.set(parent.id, parent); current = parent;
+          }
+          const page = ancestors[ancestors.length - 1];
+          if (page && !documents.has(page.id)) documents.set(page.id, {
+            page, path: [workspace?.name, ...ancestors.slice(0, -1).map(title)].filter(Boolean).join(' / '),
+            snippet: match.type !== 'page' ? title(match).slice(0, 160) : undefined,
+          });
+        }
+        if (!cancelled) setResults([...documents.values()]);
+      } catch { if (!cancelled) setError('Couldn’t search your documents. Try again.'); }
+      finally { if (!cancelled) setLoading(false); }
+    }, 180);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [open, query, workspaceId, workspace?.name, blocks, retry]);
+  const actions = [
+    { label: 'New page', icon: Plus, shortcut: binding('newPage'), run: async () => {
+      if (!workspaceId) return;
+      const page = await useBlockStore.getState().createBlock({ type: 'page', properties: { text: 'Untitled' }, workspaceId });
+      await useBlockStore.getState().openPage(workspaceId, page.id);
+    } },
+    { label: 'Settings', icon: Settings, run: () => useUIStore.getState().openSettings() },
+    { label: 'Toggle focus mode', icon: Focus, run: () => useUIStore.getState().toggleFocusMode() },
+    { label: 'Dark theme', icon: Moon, run: () => useUIStore.getState().setTheme('dark') },
+    { label: 'Light theme', icon: Sun, run: () => useUIStore.getState().setTheme('light') },
+  ].filter(a => a.label.toLowerCase().includes(query.toLowerCase()));
+  const visible: SearchResult[] = query.trim() ? results : pages.map(page => ({ page, path: workspace?.name ?? '' }));
+  const openDocument = async (result: SearchResult) => {
+    if (!workspaceId) return;
+    useBlockStore.setState(s => ({ blocks: new Map(s.blocks).set(result.page.id, result.page) }));
     setOpen(false);
-  }, [activeWorkspaceId, createBlock, openPage]);
-
-  const handleOpenPage = useCallback(
-    (pageId: string) => {
-      if (!activeWorkspaceId) return;
-      openPage(activeWorkspaceId, pageId);
-      setOpen(false);
-    },
-    [activeWorkspaceId, openPage]
-  );
-
-  const getPageTitle = (page: Block): string => {
-    try {
-      const props: BlockProperties & { text?: string } = JSON.parse(
-        page.properties
-      );
-      return props.text || "Untitled";
-    } catch {
-      return "Untitled";
-    }
+    await useBlockStore.getState().openPage(workspaceId, result.page.id);
   };
-
-  const getPageEmoji = (page: Block): string | null => {
-    try {
-      const props = JSON.parse(page.properties);
-      return props.emoji || null;
-    } catch {
-      return null;
-    }
-  };
-
-  const { theme, setTheme, openSettings } = useUIStore();
-
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          {/* Backdrop */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
-            onClick={() => setOpen(false)}
-          />
-
-          {/* Dialog */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: -10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -10 }}
-            transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
-            className="fixed left-1/2 top-[20%] z-50 w-[560px] -translate-x-1/2
-                       rounded-xl border border-[var(--color-border)]
-                       bg-[var(--color-surface)] shadow-lg overflow-hidden"
-          >
-            <Command
-              className="flex flex-col"
-              loop
-            >
-              {/* Search input */}
-              <div className="flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-3">
-                <Search size={16} className="text-[var(--color-text-tertiary)] shrink-0" />
-                <Command.Input
-                  ref={inputRef}
-                  autoFocus
-                  placeholder="Type a command or search..."
-                  className="flex-1 bg-transparent text-sm text-[var(--color-text)]
-                             placeholder:text-[var(--color-text-muted)] outline-none"
-                />
-                <kbd className="hidden sm:inline-flex items-center gap-1 rounded-md
-                               border border-[var(--color-border)] bg-[var(--color-bg-secondary)]
-                               px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-text-tertiary)]">
-                  ESC
-                </kbd>
-              </div>
-
-              {/* Command list */}
-              <Command.List className="max-h-[320px] overflow-y-auto p-2">
-                <Command.Empty className="py-6 text-center text-sm text-[var(--color-text-tertiary)]">
-                  No results found.
-                </Command.Empty>
-
-                {/* Actions */}
-                <Command.Group
-                  heading="Actions"
-                  className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5
-                             [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium
-                             [&_[cmdk-group-heading]]:text-[var(--color-text-tertiary)]"
-                >
-                  <CommandItem
-                    icon={<Plus size={15} />}
-                    label="New page"
-                    shortcut="⌘N"
-                    onSelect={handleCreatePage}
-                  />
-                  <CommandItem
-                    icon={<Settings size={15} />}
-                    label="Settings"
-                    shortcut="⌘,"
-                    onSelect={() => {
-                      setOpen(false);
-                      openSettings();
-                    }}
-                  />
-                </Command.Group>
-
-                {/* Theme */}
-                <Command.Group
-                  heading="Theme"
-                  className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5
-                             [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium
-                             [&_[cmdk-group-heading]]:text-[var(--color-text-tertiary)]"
-                >
-                  <CommandItem
-                    icon={<Moon size={15} />}
-                    label="Dark theme"
-                    onSelect={() => { setTheme("dark"); setOpen(false); }}
-                    active={theme === "dark"}
-                  />
-                  <CommandItem
-                    icon={<Sun size={15} />}
-                    label="Light theme"
-                    onSelect={() => { setTheme("light"); setOpen(false); }}
-                    active={theme === "light"}
-                  />
-                  <CommandItem
-                    icon={<Monitor size={15} />}
-                    label="System theme"
-                    onSelect={() => { setTheme("system"); setOpen(false); }}
-                    active={theme === "system"}
-                  />
-                </Command.Group>
-
-                {/* Pages */}
-                {pages.length > 0 && (
-                  <Command.Group
-                    heading="Pages"
-                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5
-                               [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium
-                               [&_[cmdk-group-heading]]:text-[var(--color-text-tertiary)]"
-                  >
-                    {pages.map((page) => {
-                      const emoji = getPageEmoji(page);
-                      return (
-                        <CommandItem
-                          key={page.id}
-                          icon={emoji ? <span className="text-sm">{emoji}</span> : <FileText size={15} />}
-                          label={getPageTitle(page)}
-                          onSelect={() => handleOpenPage(page.id)}
-                        />
-                      );
-                    })}
-                  </Command.Group>
-                )}
-              </Command.List>
-
-              {/* Footer */}
-              <div className="flex items-center justify-between border-t border-[var(--color-border)]
-                              px-4 py-2 text-[11px] text-[var(--color-text-muted)]">
-                <span>Motion</span>
-                <div className="flex items-center gap-3">
-                  <span className="flex items-center gap-1">
-                    <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-1 py-0.5 text-[10px]">↑↓</kbd>
-                    Navigate
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-1 py-0.5 text-[10px]">↵</kbd>
-                    Select
-                  </span>
-                </div>
-              </div>
-            </Command>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
-  );
-}
-
-// ── Command Item ────────────────────────────────────────────────
-
-function CommandItem({
-  icon,
-  label,
-  shortcut,
-  onSelect,
-  active,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  shortcut?: string;
-  onSelect: () => void;
-  active?: boolean;
-}) {
-  return (
-    <Command.Item
-      value={label}
-      onSelect={onSelect}
-      className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm
-                 text-[var(--color-text-secondary)] cursor-pointer
-                 data-[selected=true]:bg-[var(--color-surface-hover)]
-                 data-[selected=true]:text-[var(--color-text)]
-                 transition-colors duration-75"
-    >
-      <span className="shrink-0 text-[var(--color-text-tertiary)]">{icon}</span>
-      <span className="flex-1 truncate">{label}</span>
-      {active && (
-        <span className="text-[var(--color-accent)] text-xs">✓</span>
-      )}
-      {shortcut && (
-        <kbd className="ml-auto text-[11px] text-[var(--color-text-muted)]
-                       rounded border border-[var(--color-border)] bg-[var(--color-bg-secondary)]
-                       px-1.5 py-0.5">
-          {shortcut}
-        </kbd>
-      )}
-    </Command.Item>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent aria-label="Search and commands" className="studio-command max-w-[640px] p-0 gap-0 overflow-hidden" onCloseAutoFocus={event => {
+        event.preventDefault(); trigger.current?.focus();
+      }}>
+        <DialogTitle className="sr-only">Search and commands</DialogTitle>
+        <DialogDescription className="sr-only">Search local documents or choose a workspace command.</DialogDescription>
+        <Command shouldFilter={false} loop label="Search documents and commands">
+          <div className="flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-4 pr-12">
+            <Search size={18} className="text-[var(--color-accent)]" />
+            <Command.Input autoFocus value={query} onValueChange={setQuery} aria-label="Search documents and commands" placeholder="Search documents and commands…" className="w-full bg-transparent text-sm outline-none" />
+          </div>
+          <Command.List className="max-h-[min(440px,60vh)] overflow-y-auto p-2">
+            {actions.length > 0 && <Command.Group heading="Commands">
+              {actions.map(action => <Command.Item key={action.label} value={`action-${action.label}`} onSelect={() => {
+                Promise.resolve(action.run()).then(() => setOpen(false)).catch(() => setError('Couldn’t complete that action. Try again.'));
+              }} className="studio-command-item">
+                <action.icon size={16} /><span className="flex-1">{action.label}</span>
+                {action.shortcut && <Kbd>{formatBinding(action.shortcut)}</Kbd>}
+              </Command.Item>)}
+            </Command.Group>}
+            <Command.Group heading={query ? 'Document matches' : 'Documents'}>
+              {loading ? <div className="p-3 space-y-2" role="status" aria-label="Searching documents"><div className="studio-skeleton h-9" /><div className="studio-skeleton h-9" /></div>
+                : visible.map(result => <Command.Item key={result.page.id} value={`page-${result.page.id}`} onSelect={() => void openDocument(result)} className="studio-command-item items-start">
+                  <FileText size={16} className="mt-1 shrink-0" />
+                  <div className="min-w-0"><div className="truncate font-medium">{title(result.page)}</div><div className="text-xs text-[var(--color-text-secondary)] truncate">{result.path}</div>{result.snippet && <p className="text-xs mt-1 text-[var(--color-text-secondary)] line-clamp-2">{result.snippet}</p>}</div>
+                </Command.Item>)}
+              {!loading && !error && !visible.length && <p className="px-3 py-5 text-sm text-[var(--color-text-secondary)]">{query ? 'No documents match. Try a different word.' : 'Create a page to start your workspace.'}</p>}
+            </Command.Group>
+            {error && <div role="alert" className="flex gap-2 p-3 text-sm text-[var(--color-danger)]"><AlertCircle size={16} /><span>{error}</span><button onClick={() => setRetry(n => n + 1)} className="underline">Retry</button></div>}
+          </Command.List>
+          <div className="border-t border-[var(--color-border-subtle)] px-4 py-3 text-xs text-[var(--color-text-secondary)] flex items-center gap-3"><span><Kbd>↑ ↓</Kbd> Navigate</span><span><Kbd>Enter</Kbd> Open</span><span className="ml-auto">Searches this workspace</span></div>
+        </Command>
+      </DialogContent>
+    </Dialog>
   );
 }

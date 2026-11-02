@@ -220,8 +220,8 @@ export function EmojiPicker({ onSelect, onRemove, onClose }: EmojiPickerProps) {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -4, scale: 0.97 }}
       transition={{ duration: 0.12 }}
-      className="absolute z-50 mt-1 rounded-xl border border-[var(--color-border)]
-                 bg-[var(--color-surface-elevated)] shadow-lg backdrop-blur-xl w-[352px]"
+      className="absolute z-50 mt-1 rounded-[10px] border border-[var(--color-border)]
+                 bg-[var(--color-surface-elevated)] shadow-lg  w-[352px] max-w-[calc(100vw-32px)]"
     >
       {/* Search */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--color-border)]">
