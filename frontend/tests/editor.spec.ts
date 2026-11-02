@@ -34,11 +34,11 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
       transformCallback: () => 1,
       unregisterCallback: () => {},
       convertFileSrc: () => 'https://media.example/local-upload.png',
-      invoke: async (command: string, args: any = {}) => {
+      invoke: async (command: string, args: any = {}, options?: { headers?: Record<string, string> }) => {
         if (command === 'get_workspaces') return [{ id: workspaceId, name: 'Test workspace' }];
         if (command === 'get_blocks') return Array.from(blocks.values()).filter(b => b.parent_id === (args.parentId ?? null));
         if (command === 'get_block') return blocks.get(args.id);
-        if (command === 'get_yjs_state') { await new Promise(resolve => setTimeout(resolve, 100)); return states.get(args.blockId) ?? null; }
+        if (command === 'get_yjs_state') { await new Promise(resolve => setTimeout(resolve, 100)); return new Uint8Array(states.get(args.blockId) ?? []).buffer; }
         if (command === 'create_block') {
           // Deliberately slow IPC: focus and subsequent typing must remain immediate.
           await new Promise(resolve => setTimeout(resolve, 250));
@@ -56,7 +56,7 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
         if (command === 'delete_block') { const deleted = blocks.delete(args.id); saveBlocks(); return deleted; }
         if (command === 'save_asset') return { id: 'test-asset', local_path: '/app/assets/test.png', file_name: args.fileName, content_type: args.contentType };
         if (command === 'save_yjs_state') {
-          states.set(args.blockId, args.state);
+          states.set(options?.headers?.['x-block-id'] ?? '', Array.from(args));
           sessionStorage.setItem('editor-test-states', JSON.stringify(Array.from(states.entries())));
           return true;
         }

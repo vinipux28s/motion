@@ -115,13 +115,10 @@ export async function markSynced(ids: number[]): Promise<void> {
 // ── Yjs state commands ──────────────────────────────────────────
 
 export async function saveYjsState(blockId: string, state: Uint8Array): Promise<boolean> {
-  return invoke<boolean>('save_yjs_state', {
-    blockId,
-    state: Array.from(state),
-  });
+  return invoke<boolean>('save_yjs_state', state, { headers: { 'x-block-id': blockId } });
 }
 
 export async function getYjsState(blockId: string): Promise<Uint8Array | null> {
-  const result = await invoke<number[] | null>('get_yjs_state', { blockId });
-  return result ? new Uint8Array(result) : null;
+  const result = await invoke<ArrayBuffer>('get_yjs_state', { blockId });
+  return result.byteLength ? new Uint8Array(result) : null;
 }

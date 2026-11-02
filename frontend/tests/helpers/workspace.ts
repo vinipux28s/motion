@@ -19,12 +19,12 @@ export async function openWorkspace(page: Page, options: { empty?: boolean; noSe
     win.__studio = { blocks, failWrites: false, failSearch: false, delay: 0 };
     win.__TAURI_INTERNALS__ = {
       transformCallback: () => 1, unregisterCallback: () => {}, convertFileSrc: () => 'https://media.example/local.png',
-      invoke: async (command: string, args: any = {}) => {
+      invoke: async (command: string, args: any = {}, options?: { headers?: Record<string, string> }) => {
         if (command.startsWith('plugin:')) return 1;
         if (command === 'get_workspaces') return [{ id: 'studio', name: 'My studio' }];
         if (command === 'get_blocks') return [...blocks.values()].filter(row => row.parent_id === (args.parentId ?? null));
         if (command === 'get_block') return blocks.get(args.id);
-        if (command === 'get_yjs_state') return states.get(args.blockId) ?? null;
+        if (command === 'get_yjs_state') return new Uint8Array(states.get(args.blockId) ?? []).buffer;
         if (command === 'get_pending_syncs') return [];
         if (command === 'search_blocks') {
           if (win.__studio.failSearch) throw new Error('Search unavailable');
@@ -44,7 +44,7 @@ export async function openWorkspace(page: Page, options: { empty?: boolean; noSe
             sessionStorage.setItem('studio-blocks', JSON.stringify([...blocks])); return true;
           }
           if (command === 'delete_block') return blocks.delete(args.id);
-          states.set(args.blockId, args.state); sessionStorage.setItem('studio-states', JSON.stringify([...states])); return true;
+          states.set(options?.headers?.['x-block-id'] ?? '', Array.from(args)); sessionStorage.setItem('studio-states', JSON.stringify([...states])); return true;
         }
         throw new Error(`Unexpected IPC: ${command}`);
       },
