@@ -50,12 +50,12 @@ public static class StorageEndpoints
             };
 
             var uploadUrl = s3Client.GetPreSignedURL(presignRequest);
-            var publicUrl = string.IsNullOrEmpty(config["S3_PUBLIC_URL"]) 
+            var publicUrl = string.IsNullOrEmpty(config["S3_PUBLIC_URL"])
                 ? $"{endpoint!.TrimEnd('/')}/{bucket}/{key}"
                 : $"{publicUrlPrefix!.TrimEnd('/')}/{key}";
 
             return Results.Ok(new PresignResponse(uploadUrl, publicUrl));
-        }).WithName("PresignUpload");
+        }).WithName("PresignUpload").RequireAuthorization();
 
         return group;
     }
