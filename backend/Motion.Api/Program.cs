@@ -1,6 +1,8 @@
 using Hangfire;
 using Hangfire.PostgreSql;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Motion.Api.Data;
 using Motion.Api.Endpoints;
 using Motion.Api.Hubs;
@@ -10,6 +12,7 @@ using Npgsql;
 using Pgvector.EntityFrameworkCore;
 using Pgvector.Npgsql;
 using Resend;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -32,6 +35,31 @@ if (builder.Environment.IsDevelopment())
         Console.WriteLine("Warning: .env file not found in any parent directory.");
     }
 }
+
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "motion-api";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "motion-client";
+var jwtSigningKey = builder.Configuration["Jwt:SigningKey"];
+if (string.IsNullOrWhiteSpace(jwtSigningKey) || Encoding.UTF8.GetByteCount(jwtSigningKey) < 32)
+{
+    throw new InvalidOperationException("Configure Jwt:SigningKey with at least 32 UTF-8 bytes.");
+}
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey)),
+            ClockSkew = TimeSpan.Zero
+        };
+    });
+builder.Services.AddAuthorization();
 
 var connectionString = Environment.GetEnvironmentVariable("POSTGRES_CONNECTION_STRING");
 
@@ -150,6 +178,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("Motion");
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapBlockEndpoints();
 app.MapWorkspaceEndpoints();
