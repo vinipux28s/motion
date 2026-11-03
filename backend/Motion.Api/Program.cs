@@ -60,6 +60,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 builder.Services.AddAuthorization();
+builder.Services.AddControllers();
 
 var connectionString = Environment.GetEnvironmentVariable("POSTGRES_CONNECTION_STRING");
 
@@ -185,6 +186,7 @@ app.MapBlockEndpoints();
 app.MapWorkspaceEndpoints();
 app.MapStorageEndpoints();
 app.MapWaitlistEndpoints();
+app.MapControllers();
 
 app.MapHub<SyncHub>("/hubs/sync");
 
