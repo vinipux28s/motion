@@ -175,6 +175,35 @@ namespace Motion.Api.Migrations
                     b.ToTable("BlockEmbeddings");
                 });
 
+            modelBuilder.Entity("Motion.Api.Models.EmbeddingOutbox", b =>
+                {
+                    b.Property<Guid>("BlockId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("QueuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SourceDocumentId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TextContent")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("BlockId");
+
+                    b.HasIndex("QueuedAt");
+
+                    b.HasIndex("SourceDocumentId");
+
+                    b.ToTable("EmbeddingOutbox");
+                });
+
             modelBuilder.Entity("Motion.Api.Models.WaitlistEntry", b =>
                 {
                     b.Property<Guid>("Id")

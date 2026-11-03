@@ -9,6 +9,7 @@ public class MotionDbContext : DbContext
 
     public DbSet<Block> Blocks => Set<Block>();
     public DbSet<BlockEmbedding> BlockEmbeddings => Set<BlockEmbedding>();
+    public DbSet<EmbeddingOutbox> EmbeddingOutbox => Set<EmbeddingOutbox>();
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();
     public DbSet<AppUser> Users => Set<AppUser>();
@@ -28,6 +29,13 @@ public class MotionDbContext : DbContext
                 .HasMethod("hnsw")
                 .HasOperators("vector_cosine_ops")
                 .HasFilter("\"Embedding\" IS NOT NULL");
+        });
+
+        modelBuilder.Entity<EmbeddingOutbox>(entity =>
+        {
+            entity.HasKey(e => e.BlockId);
+            entity.HasIndex(e => e.QueuedAt);
+            entity.HasIndex(e => e.SourceDocumentId);
         });
 
         // ── Block ───────────────────────────────────────────────

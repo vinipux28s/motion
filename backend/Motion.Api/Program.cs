@@ -1,3 +1,5 @@
+using Hangfire;
+using Hangfire.PostgreSql;
 using Microsoft.EntityFrameworkCore;
 using Motion.Api.Data;
 using Motion.Api.Endpoints;
@@ -45,6 +47,11 @@ var dataSource = dataSourceBuilder.Build();
 builder.Services.AddSingleton(dataSource);
 builder.Services.AddDbContext<MotionDbContext>(options =>
     options.UseNpgsql(dataSource, npg => npg.MigrationsAssembly("Motion.Api").UseVector()));
+builder.Services.AddScoped<IEmbeddingService, EmbeddingService>();
+builder.Services.AddScoped<EmbeddingOutboxDispatcher>();
+builder.Services.AddHangfire(config => config.UsePostgreSqlStorage(storage =>
+    storage.UseNpgsqlConnection(connectionString)));
+builder.Services.AddHangfireServer(options => options.WorkerCount = 2);
 
 var s3Endpoint = Environment.GetEnvironmentVariable("S3_ENDPOINT");
 if (!string.IsNullOrEmpty(s3Endpoint)) builder.Configuration["Storage:Endpoint"] = s3Endpoint;
@@ -127,25 +134,19 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-// Apply pending Entity Framework migrations automatically on startup
+// Apply the vector and outbox migrations before Hangfire starts dispatching work.
 using (var scope = app.Services.CreateScope())
 {
-    var services = scope.ServiceProvider;
-    try
-    {
-        var context = services.GetRequiredService<MotionDbContext>();
-        context.Database.Migrate();
-    }
-    catch (Exception ex)
-    {
-        var logger = services.GetRequiredService<ILogger<Program>>();
-        logger.LogError(ex, "An error occurred while migrating the database.");
-    }
+    var context = scope.ServiceProvider.GetRequiredService<MotionDbContext>();
+    await context.Database.MigrateAsync();
 }
+app.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<EmbeddingOutboxDispatcher>(
+    "embedding-outbox", dispatcher => dispatcher.DispatchAsync(), Cron.Minutely);
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.MapHangfireDashboard("/jobs"); // Hangfire's default filter allows local requests only.
 }
 
 app.UseCors("Motion");
@@ -159,12 +160,5 @@ app.MapHub<SyncHub>("/hubs/sync");
 
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestamp = DateTimeOffset.UtcNow }))
    .WithName("HealthCheck");
-
-if (app.Environment.IsDevelopment())
-{
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<MotionDbContext>();
-    await db.Database.MigrateAsync();
-}
 
 app.Run();
