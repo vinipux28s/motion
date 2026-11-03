@@ -17,6 +17,7 @@ public class MotionDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.HasPostgresExtension("vector");
 
         // ── Block ───────────────────────────────────────────────
         modelBuilder.Entity<Block>(b =>

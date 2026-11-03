@@ -4,6 +4,9 @@ using Motion.Api.Endpoints;
 using Motion.Api.Hubs;
 using Motion.Api.Options;
 using Motion.Api.Services;
+using Npgsql;
+using Pgvector.EntityFrameworkCore;
+using Pgvector.Npgsql;
 using Resend;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -35,10 +38,13 @@ if (string.IsNullOrEmpty(connectionString))
     connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 }
 
+var dataSourceBuilder = new NpgsqlDataSourceBuilder(
+    connectionString ?? throw new InvalidOperationException("Set POSTGRES_CONNECTION_STRING or ConnectionStrings:DefaultConnection."));
+dataSourceBuilder.UseVector();
+var dataSource = dataSourceBuilder.Build();
+builder.Services.AddSingleton(dataSource);
 builder.Services.AddDbContext<MotionDbContext>(options =>
-    options.UseNpgsql(
-        connectionString,
-        npg => npg.MigrationsAssembly("Motion.Api")));
+    options.UseNpgsql(dataSource, npg => npg.MigrationsAssembly("Motion.Api").UseVector()));
 
 var s3Endpoint = Environment.GetEnvironmentVariable("S3_ENDPOINT");
 if (!string.IsNullOrEmpty(s3Endpoint)) builder.Configuration["Storage:Endpoint"] = s3Endpoint;
