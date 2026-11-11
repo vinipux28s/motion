@@ -6,6 +6,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "backend", "backend", "{1AE8
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Motion.Api", "backend\Motion.Api\Motion.Api.csproj", "{039E55A3-868D-6F8A-A154-189FDCF63DB3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Motion.Api.Tests", "backend\Motion.Api.Tests\Motion.Api.Tests.csproj", "{4C08632D-B259-4B1E-A754-E330D648E213}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -16,12 +18,17 @@ Global
 		{039E55A3-868D-6F8A-A154-189FDCF63DB3}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{039E55A3-868D-6F8A-A154-189FDCF63DB3}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{039E55A3-868D-6F8A-A154-189FDCF63DB3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4C08632D-B259-4B1E-A754-E330D648E213}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4C08632D-B259-4B1E-A754-E330D648E213}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4C08632D-B259-4B1E-A754-E330D648E213}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4C08632D-B259-4B1E-A754-E330D648E213}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{039E55A3-868D-6F8A-A154-189FDCF63DB3} = {1AE8ACA6-933B-BF2A-3671-3E2EAC007D16}
+		{4C08632D-B259-4B1E-A754-E330D648E213} = {1AE8ACA6-933B-BF2A-3671-3E2EAC007D16}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {76BB2A69-FD98-416D-99C2-DCC3BF5B72B1}

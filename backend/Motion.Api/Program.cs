@@ -15,6 +15,7 @@ using Resend;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+var isTesting = builder.Environment.IsEnvironment("Testing");
 
 if (builder.Environment.IsDevelopment())
 {
@@ -80,7 +81,8 @@ builder.Services.AddScoped<IEmbeddingService, EmbeddingService>();
 builder.Services.AddScoped<EmbeddingOutboxDispatcher>();
 builder.Services.AddHangfire(config => config.UsePostgreSqlStorage(storage =>
     storage.UseNpgsqlConnection(connectionString)));
-builder.Services.AddHangfireServer(options => options.WorkerCount = 2);
+if (!isTesting)
+    builder.Services.AddHangfireServer(options => options.WorkerCount = 2);
 
 var s3Endpoint = Environment.GetEnvironmentVariable("S3_ENDPOINT");
 if (!string.IsNullOrEmpty(s3Endpoint)) builder.Configuration["Storage:Endpoint"] = s3Endpoint;
@@ -163,14 +165,16 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-// Apply the vector and outbox migrations before Hangfire starts dispatching work.
-using (var scope = app.Services.CreateScope())
+if (!isTesting)
 {
+    // Apply the vector and outbox migrations before Hangfire starts dispatching work.
+    using var scope = app.Services.CreateScope();
     var context = scope.ServiceProvider.GetRequiredService<MotionDbContext>();
     await context.Database.MigrateAsync();
+
+    app.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<EmbeddingOutboxDispatcher>(
+        "embedding-outbox", dispatcher => dispatcher.DispatchAsync(), Cron.Minutely);
 }
-app.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<EmbeddingOutboxDispatcher>(
-    "embedding-outbox", dispatcher => dispatcher.DispatchAsync(), Cron.Minutely);
 
 if (app.Environment.IsDevelopment())
 {
