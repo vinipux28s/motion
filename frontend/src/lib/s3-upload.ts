@@ -27,10 +27,12 @@ export async function uploadToS3(
   }
 
   // 1. Get Presigned URL from backend
+  const token = localStorage.getItem("motion-jwt-token");
   const presignRes = await fetch(`${API_URL.replace(/\/$/, "")}/api/storage/presign`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      Authorization: `Bearer ${token ?? ""}`,
     },
     body: JSON.stringify({
       filename: file.name,
