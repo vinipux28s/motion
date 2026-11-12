@@ -13,6 +13,8 @@ import { useBlockStore } from './stores/block-store';
 import { useWorkspaceStore } from './stores/workspace-store';
 import { useUIStore } from './stores/ui-store';
 import { useTabStore } from './stores/tab-store';
+import { useAuthStore } from './stores/auth-store';
+import { Login } from './components/Login';
 import { connectWorkspaceTree, startSyncLoop, stopSyncLoop } from './lib/sync-engine';
 import { queueLinkedBlockFocus } from './lib/editor-block-menu';
 import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
@@ -238,9 +240,11 @@ function AppLayout() {
 }
 
 function App() {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+
   return (
     <QueryClientProvider client={queryClient}>
-      <AppLayout />
+      {isAuthenticated ? <AppLayout /> : <Login />}
       <Toaster />
       <MotionModalProvider />
     </QueryClientProvider>
