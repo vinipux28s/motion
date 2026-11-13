@@ -11,11 +11,14 @@ import { useBlockStore } from '@/stores/block-store';
 import { useUIStore } from '@/stores/ui-store';
 import {
   createDatabaseRow,
+  createRelationProperty,
   openDatabase,
   readDatabaseState,
   rowProperties,
+  rollupValue,
   setDatabaseCell,
   setDatabaseRowTitle,
+  setDatabaseRelation,
   setDatabaseSchema,
   setDatabaseView,
 } from '@/lib/database-engine';
@@ -48,6 +51,7 @@ function DatabaseCell({ databaseId, root, row, property }: {
   row: Block;
   property: DatabasePropertyDefinition;
 }) {
+  const blocks = useBlockStore((state) => state.blocks);
   const value = valueFor(row, property.id);
   const update = (next: DatabaseCellValue) => void setDatabaseCell(databaseId, root, row.id, property.id, next);
   if (property.type === 'checkbox') {
@@ -60,6 +64,20 @@ function DatabaseCell({ databaseId, root, row, property }: {
         {(property.options ?? []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
       </select>
     );
+  }
+  if (property.type === 'relation' && property.relation) {
+    const selected = new Set(Array.isArray(value) ? value : []);
+    const targets = Array.from(blocks.values())
+      .filter((block) => block.type === 'page' && block.parent_id === property.relation?.databaseId)
+      .sort((a, b) => a.position - b.position);
+    return <details className="motion-relation-cell"><summary>{selected.size ? `${selected.size} linked` : 'Add relation'}</summary><div>
+      {targets.map((target) => <label key={target.id}><input type="checkbox" checked={selected.has(target.id)} onChange={(event) => {
+        const next = new Set(selected);
+        if (event.target.checked) next.add(target.id); else next.delete(target.id);
+        void setDatabaseRelation(databaseId, root, row.id, property, Array.from(next));
+      }} />{rowProperties(target).text}</label>)}
+      {targets.length === 0 && <span>No rows in linked database</span>}
+    </div></details>;
   }
   return (
     <input
@@ -78,6 +96,7 @@ function TableView({ databaseId, root, rows, schema, onSchema }: {
   schema: DatabasePropertyDefinition[];
   onSchema: (schema: DatabasePropertyDefinition[]) => void;
 }) {
+  const blocks = useBlockStore((state) => state.blocks);
   return (
     <div className="motion-database-table-wrap">
       <table className="motion-database-table" aria-label="Database rows">
@@ -94,7 +113,9 @@ function TableView({ databaseId, root, rows, schema, onSchema }: {
           {rows.map((row) => (
             <tr key={row.id}>
               <th scope="row"><input aria-label="Row name" value={String(rowProperties(row).text ?? '')} onChange={(event) => void setDatabaseRowTitle(root, row.id, event.target.value)} /></th>
-              {schema.map((property) => <td key={property.id}><DatabaseCell databaseId={databaseId} root={root} row={row} property={property} /></td>)}
+              {schema.map((property) => <td key={property.id}>{property.type === 'rollup'
+                ? <output aria-label={`${property.name} for ${rowProperties(row).text}`}>{rollupValue(row, property, schema, blocks)}</output>
+                : <DatabaseCell databaseId={databaseId} root={root} row={row} property={property} />}</td>)}
             </tr>
           ))}
         </tbody>
@@ -139,7 +160,8 @@ function KanbanView({ databaseId, root, rows, property }: {
 }
 
 export function DatabaseBlock({ databaseId, readOnly = false }: { databaseId: string; readOnly?: boolean }) {
-  const block = useBlockStore((state) => state.blocks.get(databaseId));
+  const blocks = useBlockStore((state) => state.blocks);
+  const block = blocks.get(databaseId);
   const remoteEnabled = useUIStore((state) => state.remoteSyncEnabled);
   const remoteUrl = useUIStore((state) => state.remoteSyncUrl);
   const [root, setRoot] = useState<Y.Map<unknown> | null>(null);
@@ -178,6 +200,8 @@ export function DatabaseBlock({ databaseId, readOnly = false }: { databaseId: st
     updateSchema([...state.properties.schema, property]);
   };
   const groupProperty = state.properties.schema.find((property) => property.type === 'select');
+  const databases = Array.from(blocks.values()).filter((candidate) => candidate.type === 'database' && candidate.id !== databaseId);
+  const relations = state.properties.schema.filter((property) => property.type === 'relation');
 
   return <section className="motion-database" data-read-only={readOnly}>
     <header className="motion-database-toolbar">
@@ -189,6 +213,19 @@ export function DatabaseBlock({ databaseId, readOnly = false }: { databaseId: st
       {!readOnly && <div className="motion-database-actions">
         <details><summary><Plus size={14} />Property</summary><div role="menu" aria-label="Property type">
           {BASIC_PROPERTY_TYPES.map((type) => <button role="menuitem" type="button" key={type} onClick={(event) => { addProperty(type); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open'); }}><Check size={12} />{PROPERTY_LABELS[type]}</button>)}
+          {databases.map((target) => <button role="menuitem" type="button" key={target.id} onClick={(event) => {
+            void createRelationProperty(databaseId, root, target.id);
+            (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
+          }}><Check size={12} />Relation to {String(JSON.parse(target.properties).title ?? 'Database')}</button>)}
+          {relations.map((relation) => <button role="menuitem" type="button" key={`rollup-${relation.id}`} onClick={(event) => {
+            updateSchema([...state.properties.schema, {
+              id: crypto.randomUUID(),
+              name: `${relation.name} count`,
+              type: 'rollup',
+              rollup: { relationPropertyId: relation.id, aggregation: 'count' },
+            }]);
+            (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
+          }}><Check size={12} />Count {relation.name}</button>)}
         </div></details>
         <button type="button" onClick={() => void createDatabaseRow(databaseId, root)}><Plus size={14} />New row</button>
       </div>}

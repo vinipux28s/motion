@@ -245,3 +245,100 @@ export async function setDatabaseCell(
   });
   void databaseId;
 }
+
+export async function createRelationProperty(
+  databaseId: string,
+  root: Y.Map<unknown>,
+  targetDatabaseId: string,
+): Promise<void> {
+  const source = useBlockStore.getState().blocks.get(databaseId);
+  const target = useBlockStore.getState().blocks.get(targetDatabaseId);
+  if (!source || !target) return;
+  const targetConnection = await openDatabase(targetDatabaseId);
+  try {
+    const sourceSchema = readSchema(root);
+    const targetSchema = readSchema(targetConnection.root);
+    const sourceId = crypto.randomUUID();
+    const reciprocalId = crypto.randomUUID();
+    const sourceProperty: DatabasePropertyDefinition = {
+      id: sourceId,
+      name: databaseProperties(target).title,
+      type: 'relation',
+      relation: { databaseId: targetDatabaseId, reciprocalPropertyId: reciprocalId },
+    };
+    const reciprocalProperty: DatabasePropertyDefinition = {
+      id: reciprocalId,
+      name: databaseProperties(source).title,
+      type: 'relation',
+      relation: { databaseId, reciprocalPropertyId: sourceId },
+    };
+    await Promise.all([
+      setDatabaseSchema(databaseId, root, [...sourceSchema, sourceProperty]),
+      setDatabaseSchema(targetDatabaseId, targetConnection.root, [...targetSchema, reciprocalProperty]),
+    ]);
+  } finally {
+    targetConnection.destroy();
+  }
+}
+
+export async function setDatabaseRelation(
+  databaseId: string,
+  root: Y.Map<unknown>,
+  rowId: string,
+  property: DatabasePropertyDefinition,
+  targetRowIds: string[],
+): Promise<void> {
+  if (!property.relation) return;
+  const sourceRow = useBlockStore.getState().blocks.get(rowId);
+  if (!sourceRow) return;
+  const previous = rowProperties(sourceRow).cells[property.id];
+  const previousIds = Array.isArray(previous) ? previous : [];
+  await setDatabaseCell(databaseId, root, rowId, property.id, targetRowIds);
+
+  const targetConnection = await openDatabase(property.relation.databaseId);
+  try {
+    const targetRows = new Set([...previousIds, ...targetRowIds]);
+    for (const targetRowId of targetRows) {
+      const targetRow = useBlockStore.getState().blocks.get(targetRowId);
+      if (!targetRow) continue;
+      const targetProps = rowProperties(targetRow);
+      const reciprocal = targetProps.cells[property.relation.reciprocalPropertyId];
+      const linked = new Set(Array.isArray(reciprocal) ? reciprocal : []);
+      if (targetRowIds.includes(targetRowId)) linked.add(rowId);
+      else linked.delete(rowId);
+      await setDatabaseCell(
+        property.relation.databaseId,
+        targetConnection.root,
+        targetRowId,
+        property.relation.reciprocalPropertyId,
+        Array.from(linked),
+      );
+    }
+  } finally {
+    targetConnection.destroy();
+  }
+}
+
+export function rollupValue(
+  row: Block,
+  property: DatabasePropertyDefinition,
+  schema: DatabasePropertyDefinition[],
+  blocks: Map<string, Block>,
+): string | number {
+  if (!property.rollup) return '';
+  const relation = schema.find((item) => item.id === property.rollup?.relationPropertyId);
+  if (!relation?.relation) return '';
+  const linked = rowProperties(row).cells[relation.id];
+  const ids = Array.isArray(linked) ? linked : [];
+  if (property.rollup.aggregation === 'count') return ids.length;
+  const values = ids.flatMap((id) => {
+    const related = blocks.get(id);
+    if (!related || !property.rollup?.targetPropertyId) return [];
+    const value = rowProperties(related).cells[property.rollup.targetPropertyId];
+    return value == null ? [] : [value];
+  });
+  if (property.rollup.aggregation === 'sum') {
+    return values.reduce<number>((sum, value) => sum + (typeof value === 'number' ? value : Number(value) || 0), 0);
+  }
+  return values.flatMap((value) => Array.isArray(value) ? value : [String(value)]).join(', ');
+}
