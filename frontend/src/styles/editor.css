@@ -979,6 +979,42 @@
 .motion-unified-editor [data-columns]:hover > [data-column], .motion-unified-editor [data-columns]:focus-within > [data-column], .motion-unified-editor [data-column].ProseMirror-selectednode { border-color: var(--color-border); }
 .motion-unified-editor [data-callout] { border: 0; background: var(--color-bg-secondary); border-radius: 6px; }
 .motion-rich-block { border-radius: 6px; }
+.motion-rich-block[data-rich-type="database"] { width: 100%; margin: 12px 0; }
+.motion-database { border: 1px solid var(--color-border-subtle); border-radius: 10px; background: var(--color-bg); overflow: visible; font-size: 13px; line-height: 1.4; }
+.motion-database-toolbar { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--color-border-subtle); }
+.motion-database-toolbar > strong { margin-right: auto; font-size: 14px; }
+.motion-database-toolbar [role="tablist"], .motion-database-actions { display: flex; align-items: center; gap: 4px; }
+.motion-database button, .motion-database summary { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; color: var(--color-text-secondary); background: transparent; cursor: pointer; font: inherit; }
+.motion-database button:hover, .motion-database summary:hover { color: var(--color-text); background: var(--color-bg-secondary); }
+.motion-database [role="tab"][aria-selected="true"] { color: var(--color-accent); background: var(--color-accent-muted); }
+.motion-database details { position: relative; }
+.motion-database summary { list-style: none; }
+.motion-database details > div { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; min-width: 150px; padding: 4px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface-elevated); box-shadow: var(--shadow-md); }
+.motion-database details > div button { width: 100%; justify-content: flex-start; }
+.motion-database-table-wrap { max-width: 100%; overflow-x: auto; scrollbar-gutter: stable; }
+.motion-database-table { width: 100%; min-width: 560px; border-collapse: separate; border-spacing: 0; }
+.motion-database-table th, .motion-database-table td { min-width: 150px; height: 38px; padding: 0 8px; border-right: 1px solid var(--color-border-subtle); border-bottom: 1px solid var(--color-border-subtle); text-align: left; font-weight: 400; }
+.motion-database-table th:first-child { position: sticky; left: 0; z-index: 2; min-width: 180px; background: var(--color-bg); }
+.motion-database-table thead th { color: var(--color-text-secondary); background: var(--color-bg-secondary); }
+.motion-database-table thead th:first-child { z-index: 3; background: var(--color-bg-secondary); }
+.motion-database-table th > span { display: block; font-size: 10px; color: var(--color-text-muted); }
+.motion-database input:not([type="checkbox"]), .motion-database select { width: 100%; min-height: 28px; border: 1px solid transparent; border-radius: 4px; padding: 3px 5px; color: var(--color-text); background: transparent; font: inherit; }
+.motion-database input:hover, .motion-database select:hover { border-color: var(--color-border); }
+.motion-database input:focus, .motion-database select:focus { border-color: var(--color-border-focus); outline: none; background: var(--color-surface); }
+.motion-database-empty, .motion-database-loading, .motion-database-error { min-height: 72px; padding: 24px; color: var(--color-text-secondary); text-align: center; }
+.motion-database-error { color: var(--color-danger); }
+.motion-kanban { display: flex; gap: 8px; padding: 8px; overflow-x: auto; scrollbar-gutter: stable; }
+.motion-kanban-column { flex: 0 0 220px; min-height: 140px; border-radius: 6px; background: var(--color-bg-secondary); }
+.motion-kanban-column > header { display: flex; align-items: center; gap: 7px; padding: 9px 10px; font-weight: 600; }
+.motion-kanban-column > header > span { width: 8px; height: 8px; border-radius: 50%; }
+.motion-kanban-column > header small { margin-left: auto; color: var(--color-text-muted); font-weight: 400; }
+.motion-kanban-cards { display: grid; gap: 6px; padding: 0 6px 6px; }
+.motion-kanban-card { padding: 8px; border: 1px solid var(--color-border-subtle); border-radius: 6px; background: var(--color-surface); cursor: grab; }
+.motion-kanban-card:active { cursor: grabbing; }
+.motion-kanban-card select { margin-top: 6px; color: var(--color-text-secondary); font-size: 11px; }
+.motion-kanban-empty { padding: 12px; border: 1px dashed var(--color-border); border-radius: 6px; color: var(--color-text-muted); text-align: center; font-size: 11px; }
+.motion-database[data-read-only="true"] .motion-database-actions { display: none; }
+@media (max-width: 720px) { .motion-database-toolbar { align-items: flex-start; flex-wrap: wrap; } .motion-database-toolbar > strong { width: 100%; } }
 .motion-rich-block[data-configured="true"] > .motion-block-controls { opacity: 0; transition: opacity 120ms ease; }
 .motion-rich-block:hover > .motion-block-controls, .motion-rich-block:focus-within > .motion-block-controls, .motion-rich-block.ProseMirror-selectednode > .motion-block-controls { opacity: 1; }
 .motion-rich-block th { background: var(--color-bg-secondary); font-weight: 600; text-align: left; }

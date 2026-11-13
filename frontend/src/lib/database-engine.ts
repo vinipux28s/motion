@@ -195,6 +195,34 @@ export async function createDatabaseRow(databaseId: string, root: Y.Map<unknown>
   return row;
 }
 
+export async function setDatabaseView(
+  databaseId: string,
+  view: DatabaseBlockProperties['view'],
+): Promise<void> {
+  const database = useBlockStore.getState().blocks.get(databaseId);
+  if (!database) return;
+  await useBlockStore.getState().updateBlock(databaseId, {
+    properties: { ...databaseProperties(database), view },
+  });
+}
+
+export async function setDatabaseRowTitle(
+  root: Y.Map<unknown>,
+  rowId: string,
+  title: string,
+): Promise<void> {
+  const rows = root.get('rows');
+  if (!(rows instanceof Y.Map)) return;
+  const yRow = rows.get(rowId);
+  if (!(yRow instanceof Y.Map)) return;
+  root.doc?.transact(() => yRow.set('title', title), LOCAL_ORIGIN);
+  const row = useBlockStore.getState().blocks.get(rowId);
+  if (!row) return;
+  await useBlockStore.getState().updateBlock(rowId, {
+    properties: { ...rowProperties(row), text: title },
+  });
+}
+
 export async function setDatabaseCell(
   databaseId: string,
   root: Y.Map<unknown>,

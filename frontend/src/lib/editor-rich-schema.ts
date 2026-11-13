@@ -3,7 +3,7 @@ import { tableNodes } from '@tiptap/pm/tables';
 import type { BlockType, BlockProperties } from '@/types';
 import type { SlashCommandItem } from '@/extensions/slash-commands';
 
-export const RICH_TYPES: BlockType[] = ['table', 'image', 'video', 'audio', 'file', 'web_bookmark', 'embed', 'callout', 'toggle', 'toggle_heading_1', 'toggle_heading_2', 'toggle_heading_3', 'columns', 'tabs', 'table_of_contents', 'equation', 'button', 'breadcrumb', 'synced_block'];
+export const RICH_TYPES: BlockType[] = ['table', 'database', 'image', 'video', 'audio', 'file', 'web_bookmark', 'embed', 'callout', 'toggle', 'toggle_heading_1', 'toggle_heading_2', 'toggle_heading_3', 'columns', 'tabs', 'table_of_contents', 'equation', 'button', 'breadcrumb', 'synced_block'];
 const mediaTypes = new Set(['image', 'video', 'audio', 'file', 'web_bookmark', 'embed']);
 const componentTypes = new Set(['table_of_contents', 'equation', 'button', 'breadcrumb', 'synced_block']);
 const id = { id: { default: null } };
@@ -20,6 +20,7 @@ const atom = (name: string, values: Record<string, unknown>): NodeSpec => ({
 export const richNodes: Record<string, NodeSpec> = {
   ...tables,
   table: { ...tables.table, attrs: id, toDOM: node => ['table', { 'data-block-id': node.attrs.id }, ['tbody', 0]] },
+  database: atom('database', { view: 'table' }),
   media: atom('media', { kind: 'image', src: '', localPath: '', name: '', caption: '' }),
   component: atom('component', { kind: 'equation', latex: 'E = mc^2', label: 'Button', url: '', action: 'url', sourcePageId: '', sourceBlockId: '' }),
   toggle: {
@@ -46,13 +47,14 @@ export function richBlockType(node: PMNode): BlockType | null {
   if (node.type.name === 'media' && mediaTypes.has(node.attrs.kind)) return node.attrs.kind;
   if (node.type.name === 'component' && componentTypes.has(node.attrs.kind)) return node.attrs.kind;
   if (node.type.name === 'toggle') return node.attrs.level ? `toggle_heading_${node.attrs.level}` as BlockType : 'toggle';
-  return ['table', 'columns', 'tabs', 'callout'].includes(node.type.name) ? node.type.name as BlockType : null;
+  return ['table', 'database', 'columns', 'tabs', 'callout'].includes(node.type.name) ? node.type.name as BlockType : null;
 }
 
 export function createRichNode(schema: Schema, type: BlockType, blockId: string | null, props: BlockProperties = {}, text = ''): PMNode {
   const paragraph = (value = '') => schema.nodes.paragraph.create(null, value ? schema.text(value) : undefined);
   if (mediaTypes.has(type)) return schema.nodes.media.create({ id: blockId, kind: type, ...props, src: props.src ?? props.url ?? '', caption: props.caption ?? '' });
   if (componentTypes.has(type)) return schema.nodes.component.create({ id: blockId, kind: type, ...props });
+  if (type === 'database') return schema.nodes.database.create({ id: blockId, view: props.view ?? 'table' });
   if (type === 'table') {
     return schema.nodes.table.create({ id: blockId }, Array.from({ length: 3 }, (_, row) => schema.nodes.table_row.create(null,
       Array.from({ length: 3 }, (_, col) => schema.nodes[row === 0 ? 'table_header' : 'table_cell'].create(null, paragraph(row === 0 ? `Column ${col + 1}` : row === 1 && col === 0 ? text : ''))))));

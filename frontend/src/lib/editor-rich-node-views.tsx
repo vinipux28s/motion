@@ -1,6 +1,7 @@
 import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, Selection, type Transaction } from '@tiptap/pm/state';
 import { type EditorView, type NodeView, type NodeViewConstructor } from '@tiptap/pm/view';
+import { createRoot, type Root } from 'react-dom/client';
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import katex from 'katex';
@@ -11,6 +12,7 @@ import { useUIStore } from '@/stores/ui-store';
 import { getOrCreateDoc, getXmlFragment, connectToRemote } from './sync-engine';
 import { saveAsset } from './tauri-bridge';
 import { safeWebUrl, videoEmbedUrl } from './editor-rich-schema';
+import { DatabaseBlock } from '@/components/DatabaseBlock';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') {
   const dom = document.createElement(tag);
@@ -84,6 +86,7 @@ export function createRichViews(workspaceId: string, pageId: string, commit: (vi
     let node = initial;
     let disposed = false;
     let cleanupSource: (() => void) | null = null;
+    let reactRoot: Root | null = null;
     let linkedSource = '';
     const dom = element('div', 'motion-rich-block');
     const instanceId = crypto.randomUUID();
@@ -108,7 +111,12 @@ export function createRichViews(workspaceId: string, pageId: string, commit: (vi
       view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs }));
     };
     const error = (text: string) => { message.textContent = text; };
-    if (node.type.name === 'table') {
+    if (node.type.name === 'database') {
+      dom.contentEditable = 'false';
+      reactRoot = createRoot(body);
+      reactRoot.render(<DatabaseBlock databaseId={String(node.attrs.id)} readOnly={!view.editable} />);
+      dom.appendChild(body);
+    } else if (node.type.name === 'table') {
       const table = element('table');
       contentDOM = element('tbody');
       table.appendChild(contentDOM);
@@ -223,6 +231,10 @@ export function createRichViews(workspaceId: string, pageId: string, commit: (vi
       if (disposed) return;
       controls.disabled = !view.editable;
       edit.disabled = !view.editable;
+      if (node.type.name === 'database') {
+        reactRoot?.render(<DatabaseBlock databaseId={String(node.attrs.id)} readOnly={!view.editable} />);
+        return;
+      }
       if (node.type.name !== 'component') return;
       if (node.attrs.kind === 'table_of_contents') {
         body.replaceChildren();
@@ -291,7 +303,7 @@ export function createRichViews(workspaceId: string, pageId: string, commit: (vi
       dom.dataset.blockId = node.attrs.id ?? '';
       dom.dataset.richType = node.type.name === 'component' || node.type.name === 'media' ? node.attrs.kind : node.type.name;
       controls.disabled = !view.editable;
-      if (node.type.name === 'table') return;
+      if (node.type.name === 'table' || node.type.name === 'database') return;
       controls.replaceChildren();
       if (node.type.name === 'toggle') {
         dom.dataset.open = String(node.attrs.open); dom.dataset.level = String(node.attrs.level);
@@ -359,11 +371,11 @@ export function createRichViews(workspaceId: string, pageId: string, commit: (vi
       },
       stopEvent(event) { return !contentDOM || controls.contains(event.target as globalThis.Node); },
       ignoreMutation(mutation) { return !contentDOM || controls.contains(mutation.target) || (mutation.type === 'attributes' && mutation.target === dom); },
-      destroy() { disposed = true; cleanupSource?.(); unsubscribe(); refreshers.delete(refresh); },
+      destroy() { disposed = true; cleanupSource?.(); reactRoot?.unmount(); unsubscribe(); refreshers.delete(refresh); },
     };
   };
   return {
-    nodeViews: Object.fromEntries(['table', 'media', 'component', 'toggle', 'tabs'].map(name => [name, construct])),
+    nodeViews: Object.fromEntries(['table', 'database', 'media', 'component', 'toggle', 'tabs'].map(name => [name, construct])),
     plugin: new Plugin({ view: () => ({ update() { refreshers.forEach(refresh => refresh()); } }) }),
   };
 }
