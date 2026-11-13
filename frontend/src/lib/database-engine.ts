@@ -206,6 +206,14 @@ export async function setDatabaseView(
   });
 }
 
+export async function setDatabaseTitle(databaseId: string, title: string): Promise<void> {
+  const database = useBlockStore.getState().blocks.get(databaseId);
+  if (!database) return;
+  await useBlockStore.getState().updateBlock(databaseId, {
+    properties: { ...databaseProperties(database), title },
+  });
+}
+
 export async function setDatabaseRowTitle(
   root: Y.Map<unknown>,
   rowId: string,

@@ -739,13 +739,16 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
     const type = nodeTypeToBlockType(node);
     const text = node.textContent;
-    const properties = {
-      ...safeParseProps(block.properties),
-      ...node.attrs,
-      text,
-      checked: node.type.name === "todo" ? Boolean(node.attrs.checked) : undefined,
-      pm: node.toJSON(),
-    };
+    const existing = safeParseProps(block.properties);
+    const properties = type === 'database'
+      ? { ...existing, text, pm: node.toJSON() }
+      : {
+          ...existing,
+          ...node.attrs,
+          text,
+          checked: node.type.name === "todo" ? Boolean(node.attrs.checked) : undefined,
+          pm: node.toJSON(),
+        };
 
     scheduleLocalWrite(pageId, `editor:${id}`, () => updateBlock(id, { type, properties, position }), 350);
   }, [pageId, updateBlock]);
@@ -954,6 +957,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       const tr = view.state.tr.replaceWith(position, position + current.nodeSize, rich.isAtom ? [rich, paragraph] : rich);
       tr.setSelection(Selection.near(tr.doc.resolve(position + (rich.isAtom ? rich.nodeSize + 1 : rich.type.name === "toggle" ? 2 : 1))));
       commitBlockTransaction(view, tr);
+      if (localItem.blockType === 'database' && selection.depth === 1) {
+        void updateBlock(id, {
+          type: 'database',
+          properties: { text: nextText, ...localItem.attrs, pm: rich.toJSON() },
+        });
+      }
       return;
     }
     if (selection.depth > 1) {

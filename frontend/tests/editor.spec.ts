@@ -26,6 +26,7 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
     ]);
     localStorage.setItem('motion-last-page', JSON.stringify({ workspaceId, pageId }));
     localStorage.setItem('motion-remote-sync', 'false');
+    localStorage.setItem('motion-jwt-token', 'editor-test-token');
     const mockWindow = window as any;
     mockWindow.__editorBlocks = blocks;
     const states = new Map<string, number[]>(JSON.parse(sessionStorage.getItem('editor-test-states') ?? '[]'));
@@ -241,6 +242,68 @@ test('slash table edits cells, adds rows and columns, and survives reload', asyn
   await expect(table.locator('tr')).toHaveCount(4);
   await expect(table.locator('th')).toHaveCount(4);
   await expect(table.locator('th p').first()).toHaveText('Name');
+});
+
+test('relational databases sync reciprocal relations and rollup counts through Yjs', async ({ page }, testInfo) => {
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+
+  await page.keyboard.type('/table-db');
+  await page.getByText('Table database', { exact: true }).click();
+  const databases = page.locator('.motion-database');
+  await expect(databases).toHaveCount(1);
+  const projects = databases.nth(0);
+  await projects.getByRole('textbox', { name: 'Database title' }).fill('Projects');
+  await projects.getByRole('button', { name: 'New row' }).click();
+  await projects.getByRole('textbox', { name: 'Row name' }).fill('Project Alpha');
+
+  await page.locator('.motion-block-editor .ProseMirror > p').last().click();
+  await page.keyboard.type('/table-db');
+  await page.getByText('Table database', { exact: true }).click();
+  await expect(databases).toHaveCount(2);
+  const tasks = databases.nth(1);
+  await tasks.getByRole('textbox', { name: 'Database title' }).fill('Tasks');
+  await tasks.getByRole('button', { name: 'New row' }).click();
+  await tasks.getByRole('textbox', { name: 'Row name' }).fill('Task One');
+
+  await tasks.getByText('Property', { exact: true }).click();
+  await tasks.getByRole('menuitem', { name: 'Relation to Projects' }).click();
+  await expect(tasks.getByRole('columnheader', { name: /Projects Relation/ })).toBeVisible();
+  await expect(projects.getByRole('columnheader', { name: /Tasks Relation/ })).toBeVisible();
+
+  await projects.getByText('Property', { exact: true }).click();
+  await projects.getByRole('menuitem', { name: 'Count Tasks' }).click();
+  await expect(projects.getByRole('columnheader', { name: /Tasks count Rollup/ })).toBeVisible();
+
+  await tasks.getByText('Add relation', { exact: true }).click();
+  await tasks.getByRole('checkbox', { name: 'Project Alpha' }).check();
+  await expect(projects.getByRole('status', { name: 'Tasks count for Project Alpha' })).toHaveText('1');
+  await page.screenshot({ path: testInfo.outputPath('relational-databases.png'), fullPage: true });
+
+  const yjsState = await page.evaluate(async () => {
+    const { getOrCreateDoc } = await import('/src/lib/sync-engine.ts');
+    const blocks = Array.from((window as any).__editorBlocks.values()) as any[];
+    const projects = blocks.find((block) => block.type === 'database' && JSON.parse(block.properties).title === 'Projects');
+    const tasks = blocks.find((block) => block.type === 'database' && JSON.parse(block.properties).title === 'Tasks');
+    const projectDoc = await getOrCreateDoc(projects.id);
+    const taskDoc = await getOrCreateDoc(tasks.id);
+    const projectRoot = projectDoc.getMap('database');
+    const taskRoot = taskDoc.getMap('database');
+    const projectRows = projectRoot.get('rows') as any;
+    const taskRows = taskRoot.get('rows') as any;
+    const projectRow = Array.from(projectRows.values())[0] as any;
+    const taskRow = Array.from(taskRows.values())[0] as any;
+    return {
+      projectSchema: (projectRoot.get('schema') as any).size,
+      taskSchema: (taskRoot.get('schema') as any).size,
+      projectLinks: Array.from(projectRow.get('cells').values()).find(Array.isArray),
+      taskLinks: Array.from(taskRow.get('cells').values()).find(Array.isArray),
+    };
+  });
+  expect(yjsState.projectSchema).toBe(3);
+  expect(yjsState.taskSchema).toBe(2);
+  expect(yjsState.projectLinks).toHaveLength(1);
+  expect(yjsState.taskLinks).toHaveLength(1);
 });
 
 for (const count of [2, 3, 4, 5]) {

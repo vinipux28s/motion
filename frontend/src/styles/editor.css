@@ -980,10 +980,11 @@
 .motion-unified-editor [data-callout] { border: 0; background: var(--color-bg-secondary); border-radius: 6px; }
 .motion-rich-block { border-radius: 6px; }
 .motion-rich-block[data-rich-type="database"] { width: 100%; margin: 12px 0; }
+.motion-rich-block[data-rich-type="database"] > .motion-rich-body { padding: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; }
 .motion-database { border: 1px solid var(--color-border-subtle); border-radius: 10px; background: var(--color-bg); overflow: visible; font-size: 13px; line-height: 1.4; }
-.motion-database-toolbar { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--color-border-subtle); }
-.motion-database-toolbar > strong { margin-right: auto; font-size: 14px; }
-.motion-database-toolbar [role="tablist"], .motion-database-actions { display: flex; align-items: center; gap: 4px; }
+.motion-database-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 44px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--color-border-subtle); }
+.motion-database-toolbar > .motion-database-title { width: min(180px, 40%); margin-right: auto; border-color: transparent; font-size: 14px; font-weight: 650; }
+.motion-database-toolbar [role="tablist"], .motion-database-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; white-space: nowrap; }
 .motion-database button, .motion-database summary { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; color: var(--color-text-secondary); background: transparent; cursor: pointer; font: inherit; }
 .motion-database button:hover, .motion-database summary:hover { color: var(--color-text); background: var(--color-bg-secondary); }
 .motion-database [role="tab"][aria-selected="true"] { color: var(--color-accent); background: var(--color-accent-muted); }
@@ -1020,7 +1021,7 @@
 .motion-kanban-card select { margin-top: 6px; color: var(--color-text-secondary); font-size: 11px; }
 .motion-kanban-empty { padding: 12px; border: 1px dashed var(--color-border); border-radius: 6px; color: var(--color-text-muted); text-align: center; font-size: 11px; }
 .motion-database[data-read-only="true"] .motion-database-actions { display: none; }
-@media (max-width: 720px) { .motion-database-toolbar { align-items: flex-start; flex-wrap: wrap; } .motion-database-toolbar > strong { width: 100%; } }
+@media (max-width: 720px) { .motion-database-toolbar { overflow-x: auto; } .motion-database-toolbar > .motion-database-title { flex: 0 0 120px; } }
 .motion-rich-block[data-configured="true"] > .motion-block-controls { opacity: 0; transition: opacity 120ms ease; }
 .motion-rich-block:hover > .motion-block-controls, .motion-rich-block:focus-within > .motion-block-controls, .motion-rich-block.ProseMirror-selectednode > .motion-block-controls { opacity: 1; }
 .motion-rich-block th { background: var(--color-bg-secondary); font-weight: 600; text-align: left; }

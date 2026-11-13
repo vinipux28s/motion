@@ -20,6 +20,7 @@ import {
   setDatabaseRowTitle,
   setDatabaseRelation,
   setDatabaseSchema,
+  setDatabaseTitle,
   setDatabaseView,
 } from '@/lib/database-engine';
 import { connectToRemote } from '@/lib/sync-engine';
@@ -169,9 +170,11 @@ export function DatabaseBlock({ databaseId, readOnly = false }: { databaseId: st
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!block || block.type !== 'database') return;
     let disposed = false;
     let close: (() => void) | undefined;
     let disconnect: (() => void) | undefined;
+    setError('');
     void openDatabase(databaseId).then(async (database) => {
       if (disposed) { database.destroy(); return; }
       const refresh = () => setRevision((value) => value + 1);
@@ -181,7 +184,7 @@ export function DatabaseBlock({ databaseId, readOnly = false }: { databaseId: st
       if (remoteEnabled) disconnect = await connectToRemote(databaseId, remoteUrl);
     }).catch((reason) => { if (!disposed) setError(String(reason)); });
     return () => { disposed = true; close?.(); disconnect?.(); };
-  }, [databaseId, remoteEnabled, remoteUrl]);
+  }, [block?.type, databaseId, remoteEnabled, remoteUrl]);
 
   const state = useMemo(() => root ? readDatabaseState(databaseId, root) : null, [block, databaseId, revision, root]);
   const updateSchema = useCallback((schema: DatabasePropertyDefinition[]) => {
@@ -205,7 +208,7 @@ export function DatabaseBlock({ databaseId, readOnly = false }: { databaseId: st
 
   return <section className="motion-database" data-read-only={readOnly}>
     <header className="motion-database-toolbar">
-      <strong>{state.properties.title}</strong>
+      <input className="motion-database-title" aria-label="Database title" value={state.properties.title} readOnly={readOnly} onChange={(event) => void setDatabaseTitle(databaseId, event.target.value)} />
       <div role="tablist" aria-label="Database view">
         <button type="button" role="tab" aria-selected={state.properties.view === 'table'} onClick={() => void setDatabaseView(databaseId, 'table')}><Table2 size={14} />Table</button>
         <button type="button" role="tab" aria-selected={state.properties.view === 'kanban'} onClick={() => void setDatabaseView(databaseId, 'kanban')}><Columns3 size={14} />Board</button>
