@@ -20,6 +20,7 @@ export type BlockType =
   | 'video' | 'audio' | 'file' | 'web_bookmark'
   | 'table_of_contents' | 'equation' | 'button' | 'breadcrumb'
   | 'tabs' | 'synced_block' | 'columns'
+  | 'database'
   | 'toggle_heading_1' | 'toggle_heading_2' | 'toggle_heading_3';
 // These blocks use the same SQLite row and CRDT node persistence as text blocks.
 
@@ -45,6 +46,50 @@ export interface BlockProperties {
   icon?: string;
   color?: string;
   [key: string]: unknown;
+}
+
+export type DatabasePropertyType =
+  | 'text'
+  | 'number'
+  | 'select'
+  | 'date'
+  | 'checkbox'
+  | 'relation'
+  | 'rollup';
+
+export interface DatabaseSelectOption {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface DatabasePropertyDefinition {
+  id: string;
+  name: string;
+  type: DatabasePropertyType;
+  options?: DatabaseSelectOption[];
+  relation?: {
+    databaseId: string;
+    reciprocalPropertyId: string;
+  };
+  rollup?: {
+    relationPropertyId: string;
+    targetPropertyId?: string;
+    aggregation: 'count' | 'sum' | 'show_original';
+  };
+}
+
+export type DatabaseCellValue = string | number | boolean | string[] | null;
+
+export interface DatabaseBlockProperties extends BlockProperties {
+  title: string;
+  view: 'table' | 'kanban';
+  schema: DatabasePropertyDefinition[];
+}
+
+export interface DatabaseRowProperties extends BlockProperties {
+  databaseRow: true;
+  cells: Record<string, DatabaseCellValue>;
 }
 
 // ── Workspace Types ─────────────────────────────────────────────

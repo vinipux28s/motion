@@ -571,4 +571,31 @@ mod tests {
         assert!(Uuid::parse_str(&legacy.id).is_ok());
         assert_ne!(legacy.id, id);
     }
+
+    #[tokio::test]
+    async fn block_properties_preserve_deep_database_schemas() {
+        let conn = Database::connect("sqlite::memory:").await.unwrap();
+        run_migrations(&conn).await.unwrap();
+        let workspace = create_workspace(&conn, "Database test").await.unwrap();
+        let properties = json!({
+            "title": "Projects",
+            "schema": [{
+                "id": "status",
+                "name": "Status",
+                "type": "select",
+                "options": [{ "id": "active", "name": "Active", "color": "cyan" }]
+            }]
+        });
+        let block = create_block(
+            &conn,
+            None,
+            None,
+            "database",
+            &properties.to_string(),
+            0,
+            &workspace.id,
+        ).await.unwrap();
+        let stored: Value = serde_json::from_str(&get_block(&conn, &block.id).await.unwrap().unwrap().properties).unwrap();
+        assert_eq!(stored, properties);
+    }
 }
