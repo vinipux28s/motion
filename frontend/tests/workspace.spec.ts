@@ -74,6 +74,10 @@ test('narrow sidebar opens explicitly, contains focus, and closes after navigati
   await expect(navigation).toBeVisible();
   for (let i = 0; i < 15; i++) await page.keyboard.press('Tab');
   expect(await navigation.evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+  // Focus a field so Escape exercises the dialog rather than dismissing a focused icon's tooltip.
+  await page.mouse.move(850, 650);
+  await navigation.getByRole('textbox', { name: 'Filter navigation pages' }).focus();
+  await expect(page.locator('[data-radix-popper-content-wrapper] [role=tooltip]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(toggle).toBeFocused();
   await toggle.click();
