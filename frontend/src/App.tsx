@@ -100,6 +100,12 @@ function AppLayout() {
         const match = raw.match(/motion:\/\/page\/([a-zA-Z0-9-]+)/);
         if (match?.[1]) {
           const pageId = match[1];
+          const url = new URL(raw);
+          const databaseId = url.searchParams.get('database'), viewId = url.searchParams.get('view');
+          if (databaseId && viewId) {
+            try { localStorage.setItem(`motion-database-view:${databaseId}`, viewId); } catch { /* Session-only selection. */ }
+            window.dispatchEvent(new CustomEvent('motion:database-view', { detail: { databaseId, viewId } }));
+          }
           queueLinkedBlockFocus(raw, pageId);
           useBlockStore.getState().setActivePageId(pageId);
         }

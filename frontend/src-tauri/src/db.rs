@@ -252,6 +252,22 @@ pub async fn get_children(
         .collect())
 }
 
+pub async fn get_databases(
+    conn: &DatabaseConnection,
+    workspace_id: &str,
+) -> Result<Vec<BlockRow>, sea_orm::DbErr> {
+    Ok(block::Entity::find()
+        .filter(block::Column::WorkspaceId.eq(workspace_id))
+        .filter(block::Column::BlockType.eq("database"))
+        .filter(block::Column::IsDeleted.eq(0))
+        .order_by_asc(block::Column::CreatedAt)
+        .all(conn)
+        .await?
+        .into_iter()
+        .map(to_block_row)
+        .collect())
+}
+
 pub async fn get_block(
     conn: &DatabaseConnection,
     id: &str,
@@ -598,4 +614,21 @@ mod tests {
         let stored: Value = serde_json::from_str(&get_block(&conn, &block.id).await.unwrap().unwrap().properties).unwrap();
         assert_eq!(stored, properties);
     }
+    #[tokio::test]
+    async fn database_discovery_is_workspace_scoped_and_excludes_deleted_and_non_database_blocks() {
+        let conn = Database::connect("sqlite::memory:").await.unwrap();
+        run_migrations(&conn).await.unwrap();
+        let workspace = create_workspace(&conn, "Source workspace").await.unwrap();
+        let other = create_workspace(&conn, "Other workspace").await.unwrap();
+        let page = create_block(&conn, None, None, "page", "{}", 0, &workspace.id).await.unwrap();
+        let source = create_block(&conn, None, Some(&page.id), "database", "{}", 0, &workspace.id).await.unwrap();
+        let deleted = create_block(&conn, None, None, "database", "{}", 1, &workspace.id).await.unwrap();
+        create_block(&conn, None, None, "database", "{}", 0, &other.id).await.unwrap();
+        delete_block(&conn, &deleted.id).await.unwrap();
+        let found = get_databases(&conn, &workspace.id).await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, source.id);
+        assert_eq!(found[0].parent_id, Some(page.id));
+    }
+
 }

@@ -56,6 +56,11 @@ pub async fn get_blocks(
 }
 
 #[tauri::command]
+pub async fn get_databases(db: State<'_, DbState>, workspace_id: String) -> CmdResult<Vec<BlockRow>> {
+    Ok(db::get_databases(&db.0, &workspace_id).await?)
+}
+
+#[tauri::command]
 pub async fn get_block(db: State<'_, DbState>, id: String) -> CmdResult<BlockRow> {
     db::get_block(&db.0, &id)
         .await?

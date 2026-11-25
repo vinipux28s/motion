@@ -31,6 +31,10 @@ export async function getBlock(id: string): Promise<Block> {
   return invoke<Block>('get_block', { id });
 }
 
+export async function getDatabases(workspaceId: string): Promise<Block[]> {
+  return invoke<Block[]>('get_databases', { workspaceId });
+}
+
 export async function createBlock(params: {
   id?: string;
   parentId?: string | null;

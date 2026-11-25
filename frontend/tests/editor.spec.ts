@@ -38,6 +38,7 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
       invoke: async (command: string, args: any = {}, options?: { headers?: Record<string, string> }) => {
         if (command === 'get_workspaces') return [{ id: workspaceId, name: 'Test workspace' }];
         if (command === 'get_blocks') return Array.from(blocks.values()).filter(b => b.parent_id === (args.parentId ?? null));
+        if (command === 'get_databases') return [...blocks.values()].filter(block => block.type === 'database' && block.workspace_id === args.workspaceId);
         if (command === 'get_block') return blocks.get(args.id);
         if (command === 'get_yjs_state') { await new Promise(resolve => setTimeout(resolve, 100)); return new Uint8Array(states.get(args.blockId) ?? []).buffer; }
         if (command === 'create_block') {
@@ -293,30 +294,32 @@ test('relational databases sync reciprocal relations and rollup counts through Y
   await tasks.getByRole('textbox', { name: 'Database title' }).fill('Tasks');
   await tasks.getByRole('button', { name: 'New row' }).click();
   await tasks.getByRole('textbox', { name: 'Row name' }).fill('Task One');
+  await tasks.getByRole('textbox', { name: 'Row name' }).press('Enter');
 
   await tasks.getByText('Property', { exact: true }).click();
-  await tasks.getByRole('menuitem', { name: 'Relation to Projects' }).click();
+  await page.getByRole('menuitem', { name: 'Relation to Projects' }).click();
   await expect(tasks.getByRole('columnheader', { name: /Projects Relation/ })).toBeVisible();
   await expect(projects.getByRole('columnheader', { name: /Tasks Relation/ })).toBeVisible();
 
   await projects.getByText('Property', { exact: true }).click();
-  await projects.getByRole('menuitem', { name: 'Count Tasks' }).click();
+  await page.getByRole('menuitem', { name: 'Count Tasks' }).click();
   await expect(projects.getByRole('columnheader', { name: /Tasks count Rollup/ })).toBeVisible();
 
   await tasks.getByText('Add relation', { exact: true }).click();
-  await tasks.getByRole('checkbox', { name: 'Project Alpha' }).check();
+  await page.getByRole('checkbox', { name: 'Project Alpha', exact: true }).check();
   await expect(projects.getByRole('status', { name: 'Tasks count for Project Alpha' })).toHaveText('1');
   await page.screenshot({ path: testInfo.outputPath('relational-databases.png'), fullPage: true });
 
   const yjsState = await page.evaluate(async () => {
-    const { getOrCreateDoc } = await import('/src/lib/sync-engine.ts');
+    const { openDatabase } = await import('/src/lib/database-engine.ts');
     const blocks = Array.from((window as any).__editorBlocks.values()) as any[];
     const projects = blocks.find((block) => block.type === 'database' && JSON.parse(block.properties).title === 'Projects');
     const tasks = blocks.find((block) => block.type === 'database' && JSON.parse(block.properties).title === 'Tasks');
-    const projectDoc = await getOrCreateDoc(projects.id);
-    const taskDoc = await getOrCreateDoc(tasks.id);
-    const projectRoot = projectDoc.getMap('database');
-    const taskRoot = taskDoc.getMap('database');
+    const projectConnection = await openDatabase(projects.id);
+    const taskConnection = await openDatabase(tasks.id);
+    const projectRoot = projectConnection.root;
+    const taskRoot = taskConnection.root;
+    projectConnection.destroy(); taskConnection.destroy();
     const projectRows = projectRoot.get('rows') as any;
     const taskRows = taskRoot.get('rows') as any;
     const projectRow = Array.from(projectRows.values())[0] as any;

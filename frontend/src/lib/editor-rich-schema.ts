@@ -20,7 +20,7 @@ const atom = (name: string, values: Record<string, unknown>): NodeSpec => ({
 export const richNodes: Record<string, NodeSpec> = {
   ...tables,
   table: { ...tables.table, attrs: id, toDOM: node => ['table', { 'data-block-id': node.attrs.id }, ['tbody', 0]] },
-  database: atom('database', { title: 'Database', view: 'table', schema: [] }),
+  database: atom('database', { title: 'Database', view: 'table', schema: [], linked: false, sourceDatabaseId: null }),
   media: atom('media', { kind: 'image', src: '', localPath: '', name: '', caption: '' }),
   component: atom('component', { kind: 'equation', latex: 'E = mc^2', label: 'Button', url: '', action: 'url', sourcePageId: '', sourceBlockId: '' }),
   toggle: {
@@ -54,7 +54,7 @@ export function createRichNode(schema: Schema, type: BlockType, blockId: string 
   const paragraph = (value = '') => schema.nodes.paragraph.create(null, value ? schema.text(value) : undefined);
   if (mediaTypes.has(type)) return schema.nodes.media.create({ id: blockId, kind: type, ...props, src: props.src ?? props.url ?? '', caption: props.caption ?? '' });
   if (componentTypes.has(type)) return schema.nodes.component.create({ id: blockId, kind: type, ...props });
-  if (type === 'database') return schema.nodes.database.create({ id: blockId, title: props.title ?? 'Database', view: props.view ?? 'table', schema: props.schema ?? [] });
+  if (type === 'database') return schema.nodes.database.create({ id: blockId, title: props.title ?? 'Database', view: props.view ?? 'table', schema: props.schema ?? [], linked: props.linked ?? false, sourceDatabaseId: props.sourceDatabaseId ?? null });
   if (type === 'table') {
     return schema.nodes.table.create({ id: blockId }, Array.from({ length: 3 }, (_, row) => schema.nodes.table_row.create(null,
       Array.from({ length: 3 }, (_, col) => schema.nodes[row === 0 ? 'table_header' : 'table_cell'].create(null, paragraph(row === 0 ? `Column ${col + 1}` : row === 1 && col === 0 ? text : ''))))));
@@ -85,6 +85,11 @@ export const RICH_SLASH_ITEMS: RichSlashItem[] = [
       { id: 'done', name: 'Done', color: '#22C55E' },
     ] }],
   } },
+  ...(['gallery', 'list', 'calendar', 'timeline', 'chart', 'form'] as const).map(view => ({
+    title: `${view[0].toUpperCase() + view.slice(1)} database`, description: `Shared records in a ${view} view`, icon: 'table', group: 'Database', blockType: 'database' as BlockType,
+    attrs: { title: 'Database', view, schema: ['calendar', 'timeline'].includes(view) ? [{ id: 'date', name: 'Date', type: 'date' }] : [] },
+  })),
+  { title: 'Linked database', description: 'Add a view of an existing data source', icon: 'link', group: 'Database', keywords: ['linked', 'source'], blockType: 'database', attrs: { title: 'Linked database', view: 'table', schema: [], linked: true } },
   { title: 'Callout', description: 'Highlight information', icon: 'megaphone', group: 'Basic', blockType: 'callout' },
   { title: 'Toggle List', description: 'Collapsible content', icon: 'chevronRight', group: 'Basic', blockType: 'toggle' },
   { title: 'Image', description: 'Upload or embed an image', icon: 'image', group: 'Media', blockType: 'image' },

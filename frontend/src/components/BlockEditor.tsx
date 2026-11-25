@@ -750,7 +750,14 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
           pm: node.toJSON(),
         };
 
-    scheduleLocalWrite(pageId, `editor:${id}`, () => updateBlock(id, { type, properties, position }), 350);
+    scheduleLocalWrite(pageId, `editor:${id}`, () => {
+      // Database controls can change the shared schema while this document write is queued.
+      const current = useBlockStore.getState().blocks.get(id);
+      const latestProperties = type === 'database' && current
+        ? { ...safeParseProps(current.properties), text, pm: node.toJSON() }
+        : properties;
+      return updateBlock(id, { type, properties: latestProperties, position });
+    }, 350);
   }, [pageId, updateBlock]);
 
   const persistDocument = useCallback((doc: ProseMirrorNode) => {
