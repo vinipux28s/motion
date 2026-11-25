@@ -80,4 +80,4 @@ While the Node.js relay handles real-time WebSockets, the heavy lifting of the a
 ---
 
 ## 🛠 Getting Started
-*(Instructions for spinning up the local dev environment, Docker Compose for Postgres/RabbitMQ, running the Rust client, Node relay, and .NET services will go here).*
+See [Project startup](docs/project-startup.md) for local development and deployment instructions. Locally, the Tauri/Rust desktop app and Vite frontend run on the host while PostgreSQL and the .NET API run in Docker. The deployment Compose file runs the API and landing page against an externally managed PostgreSQL database.
