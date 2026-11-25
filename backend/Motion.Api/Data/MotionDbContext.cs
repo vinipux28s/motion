@@ -21,6 +21,9 @@ public class MotionDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasPostgresExtension("vector");
 
+        modelBuilder.Entity<AppUser>()
+            .HasIndex(user => user.NormalizedEmail).IsUnique();
+
         modelBuilder.Entity<BlockEmbedding>(entity =>
         {
             entity.HasKey(e => e.BlockId);

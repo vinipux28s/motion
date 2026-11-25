@@ -3,8 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace Motion.Api.Models;
 
 /// <summary>
-/// Minimal user entity — authentication is handled externally,
-/// this stores profile data and links to workspaces.
+/// User profile, optional local credentials, and workspace memberships.
 /// </summary>
 public class AppUser
 {
@@ -14,6 +13,11 @@ public class AppUser
     [Required]
     [MaxLength(320)]
     public string Email { get; set; } = string.Empty;
+
+    [MaxLength(320)]
+    public string? NormalizedEmail { get; set; }
+
+    public string? PasswordHash { get; set; }
 
     [MaxLength(200)]
     public string DisplayName { get; set; } = string.Empty;
