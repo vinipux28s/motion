@@ -44,6 +44,8 @@ Property access is a local editing guard. Formulas and system metadata are compu
 
 ## Responsive and accessibility expectations
 
+Completing initial page sync or reconnecting a database source preserves the mounted editor, open database controls, and focus. Sync readiness changes persistence policy without rebuilding the editor. Local database loading and optional remote connections have separate lifetimes. Delayed Hocuspocus sync and sync-URL changes are covered in `tests/databases.spec.ts`.
+
 Retain graphite/cyan Motion identity, compact density and platform fonts in dark/light themes. Support 1440×900 and 900×700; narrower windows use the established sidebar overlay. Database dialogs bound themselves to the viewport and scroll internally. Menu/popover layers stay above their dialog. Short dialog feedback uses opacity so centering remains stable, and reduced-motion is respected.
 
 Use semantic tables, labelled native inputs, accessible menu triggers, live calculation/error status and visible focus. Board moves and option/property ordering have keyboard alternatives to dragging. File previews reserve geometry. User-authored option colors are swatches with readable token-colored labels. The chart uses distinct series colors for data encoding; exact values are available in its table. Numeric popovers focus their input only after explicit user activation. Date-only values retain their calendar day across time zones; date/time metadata represents stored instants. UI language remains the existing English product language; authored content is Unicode-safe.

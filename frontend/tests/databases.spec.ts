@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { createRequire } from "node:module";
 import { openWorkspace } from "./helpers/workspace";
 
 async function openDatabases(page: Page, theme = "dark", linked = false) {
@@ -146,6 +147,127 @@ async function closeDialog(page: Page) {
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
+
+test("database controls stay mounted when the sync URL changes", async ({
+  page,
+}) => {
+  const db = await openDatabases(page);
+  await db.getByRole("button", { name: "View settings", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("textbox", { name: "View name" }),
+  ).toBeFocused();
+
+  await page.evaluate(async () => {
+    const win = window as any;
+    win.__studio.delay = 500;
+    win.__controlLoadingFlashes = 0;
+    win.__originalDatabase = document.querySelector(".motion-database");
+    const observer = new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes)
+          if (
+            node instanceof Element &&
+            (node.matches(".motion-database-loading") ||
+              node.querySelector(".motion-database-loading"))
+          )
+            win.__controlLoadingFlashes++;
+    });
+    observer.observe(document.querySelector(".ProseMirror")!, {
+      subtree: true,
+      childList: true,
+    });
+    win.__controlObserver = observer;
+    const { useUIStore } = await import("/src/stores/ui-store.ts");
+    useUIStore.getState().setRemoteSyncUrl("ws://localhost:1234/changed");
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+  });
+
+  await expect(
+    dialog.getByRole("textbox", { name: "View name" }),
+  ).toBeFocused();
+  expect(
+    await page.evaluate(() => {
+      const win = window as any;
+      win.__controlObserver.disconnect();
+      return {
+        mounted: win.__originalDatabase.isConnected,
+        flashes: win.__controlLoadingFlashes,
+      };
+    }),
+  ).toEqual({ mounted: true, flashes: 0 });
+  await closeDialog(page);
+  await db.getByRole("button", { name: "Filter", exact: true }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Add filter", exact: true }),
+  ).toBeVisible();
+});
+
+test("finishing initial remote sync preserves an open database filter", async ({
+  page,
+}) => {
+  const requireRelay = createRequire(
+    new URL("../../backend-sync/package.json", import.meta.url),
+  );
+  const { Server } = requireRelay("@hocuspocus/server");
+  let release!: () => void;
+  let loadingPage = false;
+  const initialSync = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const server = new Server({
+    port: 0,
+    address: "127.0.0.1",
+    quiet: true,
+    onLoadDocument: async ({ documentName }: { documentName: string }) => {
+      if (documentName === "notes") {
+        loadingPage = true;
+        await initialSync;
+      }
+    },
+  });
+  await server.listen();
+  try {
+    const db = await openDatabases(page);
+    await page.evaluate(async (url) => {
+      const { useUIStore } = await import("/src/stores/ui-store.ts");
+      useUIStore.getState().setRemoteSyncUrl(url);
+      useUIStore.getState().setRemoteSyncEnabled(true);
+    }, server.webSocketURL);
+    await expect.poll(() => loadingPage).toBe(true);
+    await db.getByRole("button", { name: "Filter", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.getByRole("button", { name: "Add filter", exact: true }),
+    ).toBeVisible();
+    await page.evaluate(() => {
+      (window as any).__syncDatabase =
+        document.querySelector(".motion-database");
+    });
+    release();
+    await expect(
+      page.locator(".studio-editor > .motion-editor-sync-status"),
+    ).toHaveAttribute("data-sync-status", "synced");
+    await expect(
+      dialog.getByRole("button", { name: "Add filter", exact: true }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => (window as any).__syncDatabase.isConnected),
+    ).toBe(true);
+    await dialog
+      .getByRole("button", { name: "Add filter", exact: true })
+      .click();
+    await expect(
+      dialog.getByRole("textbox", { name: "Filter value", exact: true }),
+    ).toBeVisible();
+  } finally {
+    release();
+    await page.close();
+    await server.destroy();
+  }
+});
 
 test("named views keep independent filters and sorts over shared persisted records", async ({
   page,
