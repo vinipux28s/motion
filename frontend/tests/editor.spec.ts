@@ -103,6 +103,34 @@ test('slash arrows follow every visible row, including the three items after Hea
   await expect(page.locator('[data-rich-type=table] tr')).toHaveCount(3);
 });
 
+test('slash keyboard selection survives scrolling under a stationary pointer', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await page.keyboard.type('/');
+  const list = page.getByRole('listbox', { name: 'Insert block' });
+  const options = list.getByRole('option');
+  const labels = await options.allTextContents();
+  // Leave the pointer over a middle row while the keyboard scrolls rows beneath it.
+  await options.nth(3).hover();
+  await expect(list.getByRole('option', { selected: true })).toHaveText(labels[3]);
+  const step = async (key: 'ArrowDown' | 'ArrowUp', index: number) => {
+    await page.keyboard.press(key);
+    // Let scrolling and the browser's resulting pointer boundary events settle.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(list.getByRole('option', { selected: true })).toHaveText(labels[index]);
+    await expect(options.nth(index)).toBeInViewport({ ratio: 0.95 });
+  };
+  for (let index = 4; index < labels.length; index++) await step('ArrowDown', index);
+  expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  for (let index = labels.length - 2; index >= 0; index--) await step('ArrowUp', index);
+  await step('ArrowUp', labels.length - 1);
+  await step('ArrowDown', 0);
+  // Actual pointer movement still takes over selection after keyboard use.
+  await options.nth(2).hover();
+  await expect(list.getByRole('option', { selected: true })).toHaveText(labels[2]);
+});
+
 test('six dots open searchable block actions; duplicate and delete persist', async ({ page }, testInfo) => {
   await openEditor(page);
   const editor = page.locator('.motion-block-editor .ProseMirror');
