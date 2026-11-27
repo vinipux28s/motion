@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "project": {
+    "name": "motion",
+    "productType": "Local-first desktop writing and database workspace",
+    "stack": [
+      "React 19",
+      "TypeScript",
+      "Radix UI",
+      "Tailwind CSS",
+      "ProseMirror",
+      "Yjs",
+      "Zustand",
+      "Tauri 2",
+      "SQLite"
+    ]
+  },
+  "sources": {
+    "tokens": [
+      "frontend/src/styles/app.css"
+    ],
+    "components": [
+      "frontend/src/components/ui",
+      "frontend/src/components/database"
+    ],
+    "assets": [],
+    "instructions": [
+      "DESIGN.md",
+      "PRODUCT.md",
+      "UX-CONTRACT.md"
+    ]
+  },
+  "design": {
+    "colorMode": "dark and light",
+    "colors": {},
+    "typography": {
+      "ui": "Platform sans-serif",
+      "code": "Platform monospace"
+    },
+    "spacing": {},
+    "radius": {},
+    "shadows": {},
+    "motion": {},
+    "density": "compact"
+  },
+  "components": {
+    "installed": [
+      "Radix Dialog",
+      "Radix DropdownMenu",
+      "Radix Popover",
+      "Lucide"
+    ],
+    "preferredPrimitives": [
+      "frontend/src/components/ui"
+    ],
+    "patterns": [
+      "Portalled viewport-bounded overlays",
+      "Named database views over shared Yjs records"
+    ]
+  },
+  "constraints": {
+    "must": [
+      "Preserve Technical Studio identity from DESIGN.md",
+      "Use existing runtime CSS variables",
+      "Keep document editing usable offline",
+      "Verify both themes at desktop and narrow window sizes"
+    ],
+    "avoid": [
+      "External fonts",
+      "Provider requirements for local data editing",
+      "Decorative gradients or entrance choreography"
+    ]
+  },
+  "decisions": [
+    "Database extension retains the existing Technical Studio identity and shared Radix primitives; screenshot references define capabilities, not a replacement theme."
+  ],
+  "evidence": [
+    {
+      "fact": "project.instructions",
+      "source": "DESIGN.md"
+    },
+    {
+      "fact": "project.instructions",
+      "source": "PRODUCT.md"
+    }
+  ],
+  "generatedAt": "2026-11-24T11:21:53.329Z"
+}

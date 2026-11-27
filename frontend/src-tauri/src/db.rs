@@ -1,6 +1,6 @@
 use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, Database,
-    DatabaseBackend, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Statement,
+    ConnectOptions, DatabaseBackend, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Statement,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -61,22 +61,18 @@ pub async fn open_db(path: &PathBuf) -> Result<DatabaseConnection, sea_orm::DbEr
     let path_str = path.to_string_lossy().replace('\\', "/");
     let url = format!("sqlite:///{}?mode=rwc", path_str);
 
-    let conn = Database::connect(&url).await?;
-
-    // Performance pragmas
-    conn.execute(Statement::from_string(
-        DatabaseBackend::Sqlite,
-        "PRAGMA journal_mode = WAL;\
-         PRAGMA synchronous = NORMAL;\
-         PRAGMA foreign_keys = ON;\
-         PRAGMA busy_timeout = 5000;\
-         PRAGMA cache_size = -20000;\
-         PRAGMA mmap_size = 268435456;\
-         PRAGMA temp_store = MEMORY;\
-         PRAGMA page_size = 4096;"
-            .to_owned(),
-    ))
-    .await?;
+    let mut options = ConnectOptions::new(url);
+    // SQLx applies these to every pooled connection when it opens.
+    options.map_sqlx_sqlite_opts(|opts| {
+        opts.pragma("journal_mode", "WAL")
+            .pragma("synchronous", "NORMAL")
+            .pragma("foreign_keys", "ON")
+            .pragma("busy_timeout", "5000")
+            .pragma("cache_size", "-64000")
+            .pragma("mmap_size", "2147483648")
+            .pragma("temp_store", "MEMORY")
+    });
+    let conn = Database::connect(options).await?;
 
     run_migrations(&conn).await?;
     Ok(conn)
@@ -249,6 +245,22 @@ pub async fn get_children(
     };
 
     Ok(query
+        .all(conn)
+        .await?
+        .into_iter()
+        .map(to_block_row)
+        .collect())
+}
+
+pub async fn get_databases(
+    conn: &DatabaseConnection,
+    workspace_id: &str,
+) -> Result<Vec<BlockRow>, sea_orm::DbErr> {
+    Ok(block::Entity::find()
+        .filter(block::Column::WorkspaceId.eq(workspace_id))
+        .filter(block::Column::BlockType.eq("database"))
+        .filter(block::Column::IsDeleted.eq(0))
+        .order_by_asc(block::Column::CreatedAt)
         .all(conn)
         .await?
         .into_iter()
@@ -535,6 +547,30 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn sqlite_connection_applies_per_connection_pragmas() {
+        let path = std::env::temp_dir().join(format!("motion-pragmas-{}.db", Uuid::new_v4()));
+        let conn = open_db(&path).await.unwrap();
+        for (pragma, expected) in [
+            ("journal_mode", "wal"),
+            ("synchronous", "1"),
+            ("cache_size", "-64000"),
+            // SQLite's Windows build caps the effective mapping at 2 GiB minus 64 KiB.
+            ("mmap_size", "2147418112"),
+            ("temp_store", "2"),
+        ] {
+            let row = conn.query_one(Statement::from_string(DatabaseBackend::Sqlite, format!("PRAGMA {pragma}"))).await.unwrap().unwrap();
+            let actual: String = if pragma == "journal_mode" { row.try_get("", pragma).unwrap() } else {
+                row.try_get::<i64>("", pragma).unwrap().to_string()
+            };
+            assert_eq!(actual, expected, "{pragma}");
+        }
+        drop(conn);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{}", path.display(), suffix));
+        }
+    }
+
+    #[tokio::test]
     async fn block_creation_preserves_client_ids_and_supports_legacy_callers() {
         let conn = Database::connect("sqlite::memory:").await.unwrap();
         run_migrations(&conn).await.unwrap();
@@ -551,4 +587,48 @@ mod tests {
         assert!(Uuid::parse_str(&legacy.id).is_ok());
         assert_ne!(legacy.id, id);
     }
+
+    #[tokio::test]
+    async fn block_properties_preserve_deep_database_schemas() {
+        let conn = Database::connect("sqlite::memory:").await.unwrap();
+        run_migrations(&conn).await.unwrap();
+        let workspace = create_workspace(&conn, "Database test").await.unwrap();
+        let properties = json!({
+            "title": "Projects",
+            "schema": [{
+                "id": "status",
+                "name": "Status",
+                "type": "select",
+                "options": [{ "id": "active", "name": "Active", "color": "cyan" }]
+            }]
+        });
+        let block = create_block(
+            &conn,
+            None,
+            None,
+            "database",
+            &properties.to_string(),
+            0,
+            &workspace.id,
+        ).await.unwrap();
+        let stored: Value = serde_json::from_str(&get_block(&conn, &block.id).await.unwrap().unwrap().properties).unwrap();
+        assert_eq!(stored, properties);
+    }
+    #[tokio::test]
+    async fn database_discovery_is_workspace_scoped_and_excludes_deleted_and_non_database_blocks() {
+        let conn = Database::connect("sqlite::memory:").await.unwrap();
+        run_migrations(&conn).await.unwrap();
+        let workspace = create_workspace(&conn, "Source workspace").await.unwrap();
+        let other = create_workspace(&conn, "Other workspace").await.unwrap();
+        let page = create_block(&conn, None, None, "page", "{}", 0, &workspace.id).await.unwrap();
+        let source = create_block(&conn, None, Some(&page.id), "database", "{}", 0, &workspace.id).await.unwrap();
+        let deleted = create_block(&conn, None, None, "database", "{}", 1, &workspace.id).await.unwrap();
+        create_block(&conn, None, None, "database", "{}", 0, &other.id).await.unwrap();
+        delete_block(&conn, &deleted.id).await.unwrap();
+        let found = get_databases(&conn, &workspace.id).await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, source.id);
+        assert_eq!(found[0].parent_id, Some(page.id));
+    }
+
 }

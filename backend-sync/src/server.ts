@@ -3,6 +3,7 @@ import { Database } from "@hocuspocus/extension-database";
 import { existsSync, readFileSync } from "node:fs";
 import type { PoolConfig } from "pg";
 import pg from "pg";
+import { extractBlockTexts } from "./embedding-text.js";
 
 loadEnvFile(new URL("../../.env", import.meta.url));
 loadEnvFile(new URL("../.env", import.meta.url));
@@ -44,15 +45,42 @@ const server = new Server({
         return result.rows[0]?.data ?? null;
       },
       store: async ({ documentName, state }) => {
-        await pool.query(
-          `
+        const blocks = extractBlockTexts(state);
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          await client.query(`
             INSERT INTO "Documents" (id, data, updated_at)
             VALUES ($1, $2, NOW())
             ON CONFLICT (id)
             DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
           `,
-          [documentName, state],
-        );
+          [documentName, state]);
+          if (blocks.length > 0) {
+            await client.query(`
+              INSERT INTO "EmbeddingOutbox" ("BlockId", "SourceDocumentId", "TextContent", "UpdatedAt")
+              SELECT incoming."blockId"::uuid, $1, incoming."textContent", NOW()
+              FROM jsonb_to_recordset($2::jsonb) AS incoming("blockId" text, "textContent" text)
+              ON CONFLICT ("BlockId") DO UPDATE SET
+                "SourceDocumentId" = EXCLUDED."SourceDocumentId",
+                "TextContent" = EXCLUDED."TextContent",
+                "UpdatedAt" = EXCLUDED."UpdatedAt",
+                "QueuedAt" = NULL
+              WHERE "EmbeddingOutbox"."TextContent" IS DISTINCT FROM EXCLUDED."TextContent"
+                 OR "EmbeddingOutbox"."SourceDocumentId" IS DISTINCT FROM EXCLUDED."SourceDocumentId"
+            `, [documentName, JSON.stringify(blocks)]);
+          }
+          await client.query(`
+            UPDATE "EmbeddingOutbox" SET "TextContent" = '', "UpdatedAt" = NOW(), "QueuedAt" = NULL
+            WHERE "SourceDocumentId" = $1 AND NOT ("BlockId" = ANY($2::uuid[])) AND "TextContent" <> ''
+          `, [documentName, blocks.map(block => block.blockId)]);
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK");
+          throw error;
+        } finally {
+          client.release();
+        }
       },
     }),
   ],

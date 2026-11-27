@@ -3,7 +3,7 @@ import { tableNodes } from '@tiptap/pm/tables';
 import type { BlockType, BlockProperties } from '@/types';
 import type { SlashCommandItem } from '@/extensions/slash-commands';
 
-export const RICH_TYPES: BlockType[] = ['table', 'image', 'video', 'audio', 'file', 'web_bookmark', 'embed', 'callout', 'toggle', 'toggle_heading_1', 'toggle_heading_2', 'toggle_heading_3', 'columns', 'tabs', 'table_of_contents', 'equation', 'button', 'breadcrumb', 'synced_block'];
+export const RICH_TYPES: BlockType[] = ['table', 'database', 'image', 'video', 'audio', 'file', 'web_bookmark', 'embed', 'callout', 'toggle', 'toggle_heading_1', 'toggle_heading_2', 'toggle_heading_3', 'columns', 'tabs', 'table_of_contents', 'equation', 'button', 'breadcrumb', 'synced_block'];
 const mediaTypes = new Set(['image', 'video', 'audio', 'file', 'web_bookmark', 'embed']);
 const componentTypes = new Set(['table_of_contents', 'equation', 'button', 'breadcrumb', 'synced_block']);
 const id = { id: { default: null } };
@@ -20,6 +20,7 @@ const atom = (name: string, values: Record<string, unknown>): NodeSpec => ({
 export const richNodes: Record<string, NodeSpec> = {
   ...tables,
   table: { ...tables.table, attrs: id, toDOM: node => ['table', { 'data-block-id': node.attrs.id }, ['tbody', 0]] },
+  database: atom('database', { title: 'Database', view: 'table', schema: [], linked: false, sourceDatabaseId: null }),
   media: atom('media', { kind: 'image', src: '', localPath: '', name: '', caption: '' }),
   component: atom('component', { kind: 'equation', latex: 'E = mc^2', label: 'Button', url: '', action: 'url', sourcePageId: '', sourceBlockId: '' }),
   toggle: {
@@ -46,13 +47,14 @@ export function richBlockType(node: PMNode): BlockType | null {
   if (node.type.name === 'media' && mediaTypes.has(node.attrs.kind)) return node.attrs.kind;
   if (node.type.name === 'component' && componentTypes.has(node.attrs.kind)) return node.attrs.kind;
   if (node.type.name === 'toggle') return node.attrs.level ? `toggle_heading_${node.attrs.level}` as BlockType : 'toggle';
-  return ['table', 'columns', 'tabs', 'callout'].includes(node.type.name) ? node.type.name as BlockType : null;
+  return ['table', 'database', 'columns', 'tabs', 'callout'].includes(node.type.name) ? node.type.name as BlockType : null;
 }
 
 export function createRichNode(schema: Schema, type: BlockType, blockId: string | null, props: BlockProperties = {}, text = ''): PMNode {
   const paragraph = (value = '') => schema.nodes.paragraph.create(null, value ? schema.text(value) : undefined);
   if (mediaTypes.has(type)) return schema.nodes.media.create({ id: blockId, kind: type, ...props, src: props.src ?? props.url ?? '', caption: props.caption ?? '' });
   if (componentTypes.has(type)) return schema.nodes.component.create({ id: blockId, kind: type, ...props });
+  if (type === 'database') return schema.nodes.database.create({ id: blockId, title: props.title ?? 'Database', view: props.view ?? 'table', schema: props.schema ?? [], linked: props.linked ?? false, sourceDatabaseId: props.sourceDatabaseId ?? null });
   if (type === 'table') {
     return schema.nodes.table.create({ id: blockId }, Array.from({ length: 3 }, (_, row) => schema.nodes.table_row.create(null,
       Array.from({ length: 3 }, (_, col) => schema.nodes[row === 0 ? 'table_header' : 'table_cell'].create(null, paragraph(row === 0 ? `Column ${col + 1}` : row === 1 && col === 0 ? text : ''))))));
@@ -69,6 +71,25 @@ export function createRichNode(schema: Schema, type: BlockType, blockId: string 
 type RichSlashItem = Omit<SlashCommandItem, 'command'> & { blockType: BlockType; attrs?: BlockProperties };
 export const RICH_SLASH_ITEMS: RichSlashItem[] = [
   { title: 'Table', description: 'Editable rows and columns', icon: 'table', group: 'Basic', blockType: 'table' },
+  { title: 'Table database', description: 'Relational rows in a table view', icon: 'table', group: 'Database', keywords: ['table-db'], blockType: 'database', attrs: {
+    title: 'Database', view: 'table', schema: [{ id: 'status', name: 'Status', type: 'select', options: [
+      { id: 'not-started', name: 'Not started', color: '#A6B2C2' },
+      { id: 'in-progress', name: 'In progress', color: '#67D4E4' },
+      { id: 'done', name: 'Done', color: '#22C55E' },
+    ] }],
+  } },
+  { title: 'Board database', description: 'Relational rows grouped on a board', icon: 'columns3', group: 'Database', keywords: ['board-db'], blockType: 'database', attrs: {
+    title: 'Database', view: 'kanban', schema: [{ id: 'status', name: 'Status', type: 'select', options: [
+      { id: 'not-started', name: 'Not started', color: '#A6B2C2' },
+      { id: 'in-progress', name: 'In progress', color: '#67D4E4' },
+      { id: 'done', name: 'Done', color: '#22C55E' },
+    ] }],
+  } },
+  ...(['gallery', 'list', 'calendar', 'timeline', 'chart', 'form'] as const).map(view => ({
+    title: `${view[0].toUpperCase() + view.slice(1)} database`, description: `Shared records in a ${view} view`, icon: 'table', group: 'Database', blockType: 'database' as BlockType,
+    attrs: { title: 'Database', view, schema: ['calendar', 'timeline'].includes(view) ? [{ id: 'date', name: 'Date', type: 'date' }] : [] },
+  })),
+  { title: 'Linked database', description: 'Add a view of an existing data source', icon: 'link', group: 'Database', keywords: ['linked', 'source'], blockType: 'database', attrs: { title: 'Linked database', view: 'table', schema: [], linked: true } },
   { title: 'Callout', description: 'Highlight information', icon: 'megaphone', group: 'Basic', blockType: 'callout' },
   { title: 'Toggle List', description: 'Collapsible content', icon: 'chevronRight', group: 'Basic', blockType: 'toggle' },
   { title: 'Image', description: 'Upload or embed an image', icon: 'image', group: 'Media', blockType: 'image' },

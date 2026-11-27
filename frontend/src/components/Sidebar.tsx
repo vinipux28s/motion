@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useSyncExternalStore, useMemo, useRef } from "react";
+import { memo, useEffect, useState, useCallback, useSyncExternalStore, useMemo, useRef } from "react";
 import { AnimatePresence } from "framer-motion";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Wifi, WifiOff, Loader2, Plus,
@@ -135,7 +135,7 @@ interface PageTreeItemProps {
   onCreateSubPage: (parentId: string) => void;
 }
 
-function PageTreeItem({
+function PageTreeItemView({
   page,
   depth,
   activePageId,
@@ -149,11 +149,11 @@ function PageTreeItem({
   onDuplicate,
   onCreateSubPage,
 }: PageTreeItemProps) {
-  const { expandedLoaded, loadChildPages } = useBlockStore();
-  const { favorites, toggleFavorite } = useFavoritesStore();
-  const isFav = favorites.has(page.id);
+  const hasLoadedChildren = useBlockStore(s => s.expandedLoaded.has(page.id));
+  const loadChildPages = useBlockStore(s => s.loadChildPages);
+  const isFav = useFavoritesStore(s => s.favorites.has(page.id));
+  const toggleFavorite = useFavoritesStore(s => s.toggleFavorite);
   const isExpanded = expandedIds[page.id] ?? false;
-  const hasLoadedChildren = expandedLoaded.has(page.id);
 
   // Load children when first expanded
   useEffect(() => {
@@ -332,6 +332,25 @@ function PageTreeItem({
       </ContextMenu>
   );
 }
+
+const PageTreeItem = memo(PageTreeItemView, (a, b) =>
+  a.page.id === b.page.id &&
+  a.page.properties === b.page.properties &&
+  a.page.parent_id === b.page.parent_id &&
+  a.page.position === b.page.position &&
+  a.page.type === b.page.type &&
+  a.depth === b.depth &&
+  (a.activePageId === a.page.id) === (b.activePageId === b.page.id) &&
+  (a.hoveredPageId === a.page.id) === (b.hoveredPageId === b.page.id) &&
+  a.activeWorkspaceId === b.activeWorkspaceId &&
+  !!a.expandedIds[a.page.id] === !!b.expandedIds[b.page.id] &&
+  a.setHoveredPageId === b.setHoveredPageId &&
+  a.toggleExpanded === b.toggleExpanded &&
+  a.onOpen === b.onOpen &&
+  a.onDelete === b.onDelete &&
+  a.onDuplicate === b.onDuplicate &&
+  a.onCreateSubPage === b.onCreateSubPage
+);
 
 // ── Sync Status Indicator ──────────────────────────────────────
 
@@ -576,7 +595,7 @@ export function Sidebar() {
   const handleDeletePage = useCallback(
     async (e: React.MouseEvent | Event, pageId: string) => {
       if ("stopPropagation" in e) e.stopPropagation();
-      const page = blocks.get(pageId);
+      const page = useBlockStore.getState().blocks.get(pageId);
       const title = page ? getPageTitle(page) : "Untitled";
       // Save to trash before deleting
       if (page) {
@@ -585,7 +604,7 @@ export function Sidebar() {
       await deleteBlock(pageId);
       toast({ message: `"${title}" moved to trash` });
     },
-    [deleteBlock, blocks],
+    [deleteBlock],
   );
 
   const handleDuplicatePage = useCallback(
@@ -618,6 +637,9 @@ export function Sidebar() {
     },
     [activeWorkspaceId, openPage],
   );
+  const handleCreateSubPage = useCallback((parentId: string) => {
+    void handleCreatePage(parentId);
+  }, [handleCreatePage]);
 
   const displayItems = pages;
   const { favorites } = useFavoritesStore();
@@ -774,7 +796,7 @@ export function Sidebar() {
                   onOpen={handleOpen}
                   onDelete={handleDeletePage}
                   onDuplicate={handleDuplicatePage}
-                  onCreateSubPage={(parentId) => handleCreatePage(parentId)}
+                  onCreateSubPage={handleCreateSubPage}
                 />
               ))}
             </AnimatePresence>
@@ -872,7 +894,7 @@ export function Sidebar() {
                         onOpen={handleOpen}
                         onDelete={handleDeletePage}
                         onDuplicate={handleDuplicatePage}
-                        onCreateSubPage={(parentId) => handleCreatePage(parentId)}
+                        onCreateSubPage={handleCreateSubPage}
                       />
                     </div>
                   );

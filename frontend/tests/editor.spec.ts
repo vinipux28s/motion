@@ -26,6 +26,7 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
     ]);
     localStorage.setItem('motion-last-page', JSON.stringify({ workspaceId, pageId }));
     localStorage.setItem('motion-remote-sync', 'false');
+    localStorage.setItem('motion-jwt-token', 'editor-test-token');
     const mockWindow = window as any;
     mockWindow.__editorBlocks = blocks;
     const states = new Map<string, number[]>(JSON.parse(sessionStorage.getItem('editor-test-states') ?? '[]'));
@@ -34,11 +35,12 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
       transformCallback: () => 1,
       unregisterCallback: () => {},
       convertFileSrc: () => 'https://media.example/local-upload.png',
-      invoke: async (command: string, args: any = {}) => {
+      invoke: async (command: string, args: any = {}, options?: { headers?: Record<string, string> }) => {
         if (command === 'get_workspaces') return [{ id: workspaceId, name: 'Test workspace' }];
         if (command === 'get_blocks') return Array.from(blocks.values()).filter(b => b.parent_id === (args.parentId ?? null));
+        if (command === 'get_databases') return [...blocks.values()].filter(block => block.type === 'database' && block.workspace_id === args.workspaceId);
         if (command === 'get_block') return blocks.get(args.id);
-        if (command === 'get_yjs_state') { await new Promise(resolve => setTimeout(resolve, 100)); return states.get(args.blockId) ?? null; }
+        if (command === 'get_yjs_state') { await new Promise(resolve => setTimeout(resolve, 100)); return new Uint8Array(states.get(args.blockId) ?? []).buffer; }
         if (command === 'create_block') {
           // Deliberately slow IPC: focus and subsequent typing must remain immediate.
           await new Promise(resolve => setTimeout(resolve, 250));
@@ -56,7 +58,7 @@ async function openEditor(page: Page, type = 'paragraph', text = 'Hello world', 
         if (command === 'delete_block') { const deleted = blocks.delete(args.id); saveBlocks(); return deleted; }
         if (command === 'save_asset') return { id: 'test-asset', local_path: '/app/assets/test.png', file_name: args.fileName, content_type: args.contentType };
         if (command === 'save_yjs_state') {
-          states.set(args.blockId, args.state);
+          states.set(options?.headers?.['x-block-id'] ?? '', Array.from(args));
           sessionStorage.setItem('editor-test-states', JSON.stringify(Array.from(states.entries())));
           return true;
         }
@@ -100,6 +102,34 @@ test('slash arrows follow every visible row, including the three items after Hea
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-rich-type=table] tr')).toHaveCount(3);
+});
+
+test('slash keyboard selection survives scrolling under a stationary pointer', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+  await page.keyboard.type('/');
+  const list = page.getByRole('listbox', { name: 'Insert block' });
+  const options = list.getByRole('option');
+  const labels = await options.allTextContents();
+  // Leave the pointer over a middle row while the keyboard scrolls rows beneath it.
+  await options.nth(3).hover();
+  await expect(list.getByRole('option', { selected: true })).toHaveText(labels[3]);
+  const step = async (key: 'ArrowDown' | 'ArrowUp', index: number) => {
+    await page.keyboard.press(key);
+    // Let scrolling and the browser's resulting pointer boundary events settle.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(list.getByRole('option', { selected: true })).toHaveText(labels[index]);
+    await expect(options.nth(index)).toBeInViewport({ ratio: 0.95 });
+  };
+  for (let index = 4; index < labels.length; index++) await step('ArrowDown', index);
+  expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  for (let index = labels.length - 2; index >= 0; index--) await step('ArrowUp', index);
+  await step('ArrowUp', labels.length - 1);
+  await step('ArrowDown', 0);
+  // Actual pointer movement still takes over selection after keyboard use.
+  await options.nth(2).hover();
+  await expect(list.getByRole('option', { selected: true })).toHaveText(labels[2]);
 });
 
 test('six dots open searchable block actions; duplicate and delete persist', async ({ page }, testInfo) => {
@@ -241,6 +271,70 @@ test('slash table edits cells, adds rows and columns, and survives reload', asyn
   await expect(table.locator('tr')).toHaveCount(4);
   await expect(table.locator('th')).toHaveCount(4);
   await expect(table.locator('th p').first()).toHaveText('Name');
+});
+
+test('relational databases sync reciprocal relations and rollup counts through Yjs', async ({ page }, testInfo) => {
+  await openEditor(page, 'paragraph', '');
+  await page.getByRole('textbox', { name: 'Page title' }).press('Enter');
+
+  await page.keyboard.type('/table-db');
+  await page.getByText('Table database', { exact: true }).click();
+  const databases = page.locator('.motion-database');
+  await expect(databases).toHaveCount(1);
+  const projects = databases.nth(0);
+  await projects.getByRole('textbox', { name: 'Database title' }).fill('Projects');
+  await projects.getByRole('button', { name: 'New row' }).click();
+  await projects.getByRole('textbox', { name: 'Row name' }).fill('Project Alpha');
+
+  await page.locator('.motion-block-editor .ProseMirror > p').last().click();
+  await page.keyboard.type('/table-db');
+  await page.getByText('Table database', { exact: true }).click();
+  await expect(databases).toHaveCount(2);
+  const tasks = databases.nth(1);
+  await tasks.getByRole('textbox', { name: 'Database title' }).fill('Tasks');
+  await tasks.getByRole('button', { name: 'New row' }).click();
+  await tasks.getByRole('textbox', { name: 'Row name' }).fill('Task One');
+  await tasks.getByRole('textbox', { name: 'Row name' }).press('Enter');
+
+  await tasks.getByText('Property', { exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Relation to Projects' }).click();
+  await expect(tasks.getByRole('columnheader', { name: /Projects Relation/ })).toBeVisible();
+  await expect(projects.getByRole('columnheader', { name: /Tasks Relation/ })).toBeVisible();
+
+  await projects.getByText('Property', { exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Count Tasks' }).click();
+  await expect(projects.getByRole('columnheader', { name: /Tasks count Rollup/ })).toBeVisible();
+
+  await tasks.getByText('Add relation', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Project Alpha', exact: true }).check();
+  await expect(projects.getByRole('status', { name: 'Tasks count for Project Alpha' })).toHaveText('1');
+  await page.screenshot({ path: testInfo.outputPath('relational-databases.png'), fullPage: true });
+
+  const yjsState = await page.evaluate(async () => {
+    const { openDatabase } = await import('/src/lib/database-engine.ts');
+    const blocks = Array.from((window as any).__editorBlocks.values()) as any[];
+    const projects = blocks.find((block) => block.type === 'database' && JSON.parse(block.properties).title === 'Projects');
+    const tasks = blocks.find((block) => block.type === 'database' && JSON.parse(block.properties).title === 'Tasks');
+    const projectConnection = await openDatabase(projects.id);
+    const taskConnection = await openDatabase(tasks.id);
+    const projectRoot = projectConnection.root;
+    const taskRoot = taskConnection.root;
+    projectConnection.destroy(); taskConnection.destroy();
+    const projectRows = projectRoot.get('rows') as any;
+    const taskRows = taskRoot.get('rows') as any;
+    const projectRow = Array.from(projectRows.values())[0] as any;
+    const taskRow = Array.from(taskRows.values())[0] as any;
+    return {
+      projectSchema: (projectRoot.get('schema') as any).size,
+      taskSchema: (taskRoot.get('schema') as any).size,
+      projectLinks: Array.from(projectRow.get('cells').values()).find(Array.isArray),
+      taskLinks: Array.from(taskRow.get('cells').values()).find(Array.isArray),
+    };
+  });
+  expect(yjsState.projectSchema).toBe(3);
+  expect(yjsState.taskSchema).toBe(2);
+  expect(yjsState.projectLinks).toHaveLength(1);
+  expect(yjsState.taskLinks).toHaveLength(1);
 });
 
 for (const count of [2, 3, 4, 5]) {

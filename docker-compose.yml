@@ -8,6 +8,9 @@ services:
       - "5000:8080"
     environment:
       - POSTGRES_CONNECTION_STRING=${POSTGRES_CONNECTION_STRING:-${DATABASE_URL:-}}
+      - Jwt__SigningKey=${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY for the API}
+      - Jwt__Issuer=${JWT_ISSUER:-motion-api}
+      - Jwt__Audience=${JWT_AUDIENCE:-motion-client}
       - S3_ENDPOINT=${S3_ENDPOINT:-}
       - S3_ACCESS_KEY=${S3_ACCESS_KEY:-}
       - S3_SECRET_KEY=${S3_SECRET_KEY:-}

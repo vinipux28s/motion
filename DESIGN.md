@@ -34,3 +34,9 @@ Document persistence and workspace connectivity are separate. Saving feedback ob
 ## Delivery and verification
 
 Build directly in the working interface using existing React, Radix, Zustand, ProseMirror/Yjs, and Tauri APIs. Verify both themes at 1440×900 and 900×700, keyboard and delayed-IPC regressions, failed-write retry, and native offline behavior. Use one batched visual inspection and at most one confirmation pass.
+
+## Database extension
+
+Formula editing uses a labelled inline suggestion list with token-based active/focus states and a live, typed row preview. Keyboard selection remains authoritative while the list scrolls beneath a stationary pointer. Numeric display controls appear for numeric formulas; other result types retain their own displays.
+
+Database layouts retain the same Technical Studio identity. Runtime values remain canonical in `frontend/src/styles/app.css`; `styles/database.css` consumes those variables for the new layouts and controls. Database menus, popovers and dialogs reuse the application’s Radix primitives, with compact shared database variants. Dialogs use opacity feedback to preserve centering, scroll internally within short windows, and honor reduced motion. User-defined property colors and chart series colors encode data rather than replacing the application theme. The native desktop date picker owns date-entry geometry and locale. Workflow and state decisions are recorded in `UX-CONTRACT.md`.

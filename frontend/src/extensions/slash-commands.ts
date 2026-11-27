@@ -16,6 +16,7 @@ export interface SlashCommandItem {
   group: string;
   /** HTML preview shown on hover in slash menu */
   preview?: string;
+  keywords?: string[];
   command: (props: { editor: Editor; range: Range }) => void;
 }
 
@@ -429,7 +430,8 @@ export function filterSlashItems(
     (item) =>
       item.title.toLowerCase().includes(q) ||
       item.description.toLowerCase().includes(q) ||
-      item.group.toLowerCase().includes(q),
+      item.group.toLowerCase().includes(q) ||
+      item.keywords?.some((keyword) => keyword.includes(q)),
   );
 }
 

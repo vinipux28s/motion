@@ -628,6 +628,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   const contentBlocksRef = useRef<Block[]>([]);
   const [pageDoc, setPageDoc] = useState<Y.Doc | null>(null);
   const [remoteInitialSyncDone, setRemoteInitialSyncDone] = useState(false);
+  const remoteInitialSyncDoneRef = useRef(false);
   const [locked, setLocked] = useState(false);
   const [slashState, setSlashState] = useState<SlashState | null>(null);
   const [formatState, setFormatState] = useState<BubbleState>(EMPTY_BUBBLE_STATE);
@@ -644,6 +645,10 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
   useEffect(() => {
     slashStateRef.current = slashState;
   }, [slashState]);
+
+  useEffect(() => {
+    remoteInitialSyncDoneRef.current = remoteInitialSyncDone;
+  }, [remoteInitialSyncDone]);
 
   useEffect(() => {
     pageHistory.push(pageId);
@@ -739,15 +744,25 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
 
     const type = nodeTypeToBlockType(node);
     const text = node.textContent;
-    const properties = {
-      ...safeParseProps(block.properties),
-      ...node.attrs,
-      text,
-      checked: node.type.name === "todo" ? Boolean(node.attrs.checked) : undefined,
-      pm: node.toJSON(),
-    };
+    const existing = safeParseProps(block.properties);
+    const properties = type === 'database'
+      ? { ...existing, text, pm: node.toJSON() }
+      : {
+          ...existing,
+          ...node.attrs,
+          text,
+          checked: node.type.name === "todo" ? Boolean(node.attrs.checked) : undefined,
+          pm: node.toJSON(),
+        };
 
-    scheduleLocalWrite(pageId, `editor:${id}`, () => updateBlock(id, { type, properties, position }), 350);
+    scheduleLocalWrite(pageId, `editor:${id}`, () => {
+      // Database controls can change the shared schema while this document write is queued.
+      const current = useBlockStore.getState().blocks.get(id);
+      const latestProperties = type === 'database' && current
+        ? { ...safeParseProps(current.properties), text, pm: node.toJSON() }
+        : properties;
+      return updateBlock(id, { type, properties: latestProperties, position });
+    }, 350);
   }, [pageId, updateBlock]);
 
   const persistDocument = useCallback((doc: ProseMirrorNode) => {
@@ -954,6 +969,12 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       const tr = view.state.tr.replaceWith(position, position + current.nodeSize, rich.isAtom ? [rich, paragraph] : rich);
       tr.setSelection(Selection.near(tr.doc.resolve(position + (rich.isAtom ? rich.nodeSize + 1 : rich.type.name === "toggle" ? 2 : 1))));
       commitBlockTransaction(view, tr);
+      if (localItem.blockType === 'database' && selection.depth === 1) {
+        void updateBlock(id, {
+          type: 'database',
+          properties: { text: nextText, ...localItem.attrs, pm: rich.toJSON() },
+        });
+      }
       return;
     }
     if (selection.depth > 1) {
@@ -1041,10 +1062,11 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
     return false;
   }, [applySlashCommand, commitBlockTransaction, deleteBlock, persistNode, setSlashMenuState]);
 
+  // Yjs applies the initial sync to this view; rebuilding it would unmount rich-block controls.
   useEffect(() => {
     const host = editorHostRef.current;
     if (!host || !pageDoc) return;
-    const yXmlFragment = getEditorFragment(pageDoc, contentBlocks, !remoteSyncEnabled || remoteInitialSyncDone);
+    const yXmlFragment = getEditorFragment(pageDoc, contentBlocks, !remoteSyncEnabled || remoteInitialSyncDoneRef.current);
     const { doc, mapping } = initProseMirrorDoc(yXmlFragment, stage1Schema);
 
     const richViews = createRichViews(workspaceId, pageId, commitBlockTransaction);
@@ -1166,7 +1188,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
         return false;
       },
       dispatchTransaction(transaction) {
-        if (transaction.docChanged && (!remoteSyncEnabled || remoteInitialSyncDone)) {
+        if (transaction.docChanged && (!remoteSyncEnabled || remoteInitialSyncDoneRef.current)) {
           const ids = new Set<string>();
           let needsIdentity = false;
           transaction.doc.forEach(node => {
@@ -1215,7 +1237,7 @@ export function BlockEditor({ pageId }: BlockEditorProps) {
       editorViewRef.current = null;
       view.destroy();
     };
-  }, [closeBlockMenu, commitBlockTransaction, deleteEmptyBlock, exitEmptyListBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteInitialSyncDone, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState, workspaceId, pageId]);
+  }, [closeBlockMenu, commitBlockTransaction, deleteEmptyBlock, exitEmptyListBlock, handleKeyDown, mergeWithPrevious, pageDoc, persistDocument, persistNode, remoteSyncEnabled, setSlashMenuState, splitBlock, updateFormatState, workspaceId, pageId]);
 
   useEffect(() => {
     const view = editorViewRef.current;

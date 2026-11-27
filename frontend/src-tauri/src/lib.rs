@@ -58,6 +58,7 @@ pub fn run() {
             commands::get_workspaces,
             commands::create_workspace,
             commands::get_blocks,
+            commands::get_databases,
             commands::get_block,
             commands::create_block,
             commands::update_block,

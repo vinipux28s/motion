@@ -1,12 +1,25 @@
+using Hangfire;
+using Hangfire.PostgreSql;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Motion.Api.Data;
 using Motion.Api.Endpoints;
 using Motion.Api.Hubs;
+using Motion.Api.Models;
 using Motion.Api.Options;
 using Motion.Api.Services;
+using Npgsql;
+using Pgvector.EntityFrameworkCore;
+using Pgvector.Npgsql;
 using Resend;
+using System.Text;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+var isTesting = builder.Environment.IsEnvironment("Testing");
 
 if (builder.Environment.IsDevelopment())
 {
@@ -28,6 +41,45 @@ if (builder.Environment.IsDevelopment())
     }
 }
 
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "motion-api";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "motion-client";
+var jwtSigningKey = builder.Configuration["Jwt:SigningKey"];
+if (string.IsNullOrWhiteSpace(jwtSigningKey) || Encoding.UTF8.GetByteCount(jwtSigningKey) < 32)
+{
+    throw new InvalidOperationException("Configure Jwt:SigningKey with at least 32 UTF-8 bytes.");
+}
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey)),
+            ClockSkew = TimeSpan.Zero
+        };
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddControllers();
+builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+});
+
 var connectionString = Environment.GetEnvironmentVariable("POSTGRES_CONNECTION_STRING");
 
 if (string.IsNullOrEmpty(connectionString))
@@ -35,10 +87,19 @@ if (string.IsNullOrEmpty(connectionString))
     connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 }
 
+var dataSourceBuilder = new NpgsqlDataSourceBuilder(
+    connectionString ?? throw new InvalidOperationException("Set POSTGRES_CONNECTION_STRING or ConnectionStrings:DefaultConnection."));
+dataSourceBuilder.UseVector();
+var dataSource = dataSourceBuilder.Build();
+builder.Services.AddSingleton(dataSource);
 builder.Services.AddDbContext<MotionDbContext>(options =>
-    options.UseNpgsql(
-        connectionString,
-        npg => npg.MigrationsAssembly("Motion.Api")));
+    options.UseNpgsql(dataSource, npg => npg.MigrationsAssembly("Motion.Api").UseVector()));
+builder.Services.AddScoped<IEmbeddingService, EmbeddingService>();
+builder.Services.AddScoped<EmbeddingOutboxDispatcher>();
+builder.Services.AddHangfire(config => config.UsePostgreSqlStorage(storage =>
+    storage.UseNpgsqlConnection(connectionString)));
+if (!isTesting)
+    builder.Services.AddHangfireServer(options => options.WorkerCount = 2);
 
 var s3Endpoint = Environment.GetEnvironmentVariable("S3_ENDPOINT");
 if (!string.IsNullOrEmpty(s3Endpoint)) builder.Configuration["Storage:Endpoint"] = s3Endpoint;
@@ -121,44 +182,39 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-// Apply pending Entity Framework migrations automatically on startup
-using (var scope = app.Services.CreateScope())
+if (!isTesting)
 {
-    var services = scope.ServiceProvider;
-    try
-    {
-        var context = services.GetRequiredService<MotionDbContext>();
-        context.Database.Migrate();
-    }
-    catch (Exception ex)
-    {
-        var logger = services.GetRequiredService<ILogger<Program>>();
-        logger.LogError(ex, "An error occurred while migrating the database.");
-    }
+    // Apply the vector and outbox migrations before Hangfire starts dispatching work.
+    using var scope = app.Services.CreateScope();
+    var context = scope.ServiceProvider.GetRequiredService<MotionDbContext>();
+    await context.Database.MigrateAsync();
+
+    app.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<EmbeddingOutboxDispatcher>(
+        "embedding-outbox", dispatcher => dispatcher.DispatchAsync(), Cron.Minutely);
 }
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.MapHangfireDashboard("/jobs"); // Hangfire's default filter allows local requests only.
 }
 
 app.UseCors("Motion");
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapBlockEndpoints();
 app.MapWorkspaceEndpoints();
 app.MapStorageEndpoints();
 app.MapWaitlistEndpoints();
+app.MapControllers();
 
 app.MapHub<SyncHub>("/hubs/sync");
 
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestamp = DateTimeOffset.UtcNow }))
    .WithName("HealthCheck");
 
-if (app.Environment.IsDevelopment())
-{
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<MotionDbContext>();
-    await db.Database.MigrateAsync();
-}
-
 app.Run();
+
+public partial class Program { }

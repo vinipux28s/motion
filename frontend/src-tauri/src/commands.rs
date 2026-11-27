@@ -2,7 +2,7 @@ use crate::db::{self, AssetRow, BlockRow, SyncQueueItem, WorkspaceRow};
 use sea_orm::DatabaseConnection;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{Manager, State};
+use tauri::{ipc::{InvokeBody, Request, Response}, Manager, State};
 
 /// Managed state – Arc lets us clone cheaply into async tasks.
 pub struct DbState(pub Arc<DatabaseConnection>);
@@ -17,6 +17,8 @@ pub enum CommandError {
     Io(#[from] std::io::Error),
     #[error("Not found")]
     NotFound,
+    #[error("Invalid binary payload: {0}")]
+    InvalidPayload(&'static str),
 }
 
 impl serde::Serialize for CommandError {
@@ -51,6 +53,11 @@ pub async fn get_blocks(
     parent_id: Option<String>,
 ) -> CmdResult<Vec<BlockRow>> {
     Ok(db::get_children(&db.0, &workspace_id, parent_id.as_deref()).await?)
+}
+
+#[tauri::command]
+pub async fn get_databases(db: State<'_, DbState>, workspace_id: String) -> CmdResult<Vec<BlockRow>> {
+    Ok(db::get_databases(&db.0, &workspace_id).await?)
 }
 
 #[tauri::command]
@@ -194,18 +201,18 @@ pub async fn mark_synced(db: State<'_, DbState>, ids: Vec<i64>) -> CmdResult<()>
 #[tauri::command]
 pub async fn save_yjs_state(
     db: State<'_, DbState>,
-    block_id: String,
-    state: Vec<u8>,
+    request: Request<'_>,
 ) -> CmdResult<bool> {
-    println!(
-        "[motion] save_yjs_state block={block_id} bytes={}",
-        state.len()
-    );
-    Ok(db::save_yjs_state(&db.0, &block_id, &state).await?)
+    let block_id = request.headers().get("x-block-id")
+        .ok_or(CommandError::InvalidPayload("missing block id"))?
+        .to_str().map_err(|_| CommandError::InvalidPayload("invalid block id"))?;
+    let InvokeBody::Raw(state) = request.body() else {
+        return Err(CommandError::InvalidPayload("expected raw bytes"));
+    };
+    Ok(db::save_yjs_state(&db.0, block_id, state).await?)
 }
 
 #[tauri::command]
-pub async fn get_yjs_state(db: State<'_, DbState>, block_id: String) -> CmdResult<Option<Vec<u8>>> {
-    println!("[motion] get_yjs_state block={block_id}");
-    Ok(db::get_yjs_state(&db.0, &block_id).await?)
+pub async fn get_yjs_state(db: State<'_, DbState>, block_id: String) -> CmdResult<Response> {
+    Ok(Response::new(db::get_yjs_state(&db.0, &block_id).await?.unwrap_or_default()))
 }

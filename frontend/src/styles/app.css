@@ -95,6 +95,8 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    scrollbar-color: var(--color-surface-active) transparent;
+    scrollbar-width: thin;
   }
 
   html,
@@ -123,6 +125,13 @@
   }
   ::-webkit-scrollbar-thumb:hover {
     background: var(--color-text-tertiary);
+  }
+  ::-webkit-scrollbar-thumb:active {
+    background: var(--color-border-hover);
+  }
+
+  @media (forced-colors: active) {
+    html { scrollbar-color: auto; }
   }
 
   /* ── Selection ──────────────────────────────────────── */

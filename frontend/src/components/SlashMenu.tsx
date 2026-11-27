@@ -249,7 +249,12 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(
                       ? "bg-[var(--color-accent-muted)] text-[var(--color-text)]"
                       : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]",
                   )}
-                  onMouseEnter={() => setSelectedIndex(item.flatIndex)}
+                  onMouseMove={(event) => {
+                    // Scrolling rows beneath a stationary pointer must preserve keyboard selection.
+                    if (event.movementX !== 0 || event.movementY !== 0) {
+                      setSelectedIndex(item.flatIndex);
+                    }
+                  }}
                   onMouseDown={(event) => {
                     event.preventDefault();
                     selectItem(item.flatIndex);

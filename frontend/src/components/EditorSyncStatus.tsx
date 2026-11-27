@@ -1,11 +1,19 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { Check, Loader2, AlertCircle, RotateCcw, Cloud, CloudOff } from 'lucide-react';
 import { getPageSyncStatus, onPageSyncStatusChange, persistPageState } from '@/lib/sync-engine';
-import { getPagePersistenceStatus, onPagePersistenceChange } from '@/lib/local-persistence';
+import { flushLocalWrites, getPagePersistenceStatus, onPagePersistenceChange } from '@/lib/local-persistence';
 
-export function EditorSyncStatus({ pageId, workspaceId, enabled }: { pageId: string; workspaceId: string; enabled: boolean }) {
-  const subscribe = useCallback((listener: () => void) => onPagePersistenceChange(pageId, listener), [pageId]);
-  const snapshot = useCallback(() => getPagePersistenceStatus(pageId), [pageId]);
+export function EditorSyncStatus({ pageId, workspaceId, enabled, relatedPageIds = [] }: { pageId: string; workspaceId: string; enabled: boolean; relatedPageIds?: string[] }) {
+  const relatedKey = JSON.stringify(relatedPageIds);
+  const persistenceIds = useMemo(() => [...new Set([pageId, ...JSON.parse(relatedKey) as string[]])], [pageId, relatedKey]);
+  const subscribe = useCallback((listener: () => void) => {
+    const subscriptions = persistenceIds.map(id => onPagePersistenceChange(id, listener));
+    return () => subscriptions.forEach(unsubscribe => unsubscribe());
+  }, [persistenceIds]);
+  const snapshot = useCallback(() => {
+    const states = persistenceIds.map(getPagePersistenceStatus);
+    return states.includes('error') ? 'error' : states.includes('saving') ? 'saving' : 'saved';
+  }, [persistenceIds]);
   const local = useSyncExternalStore(subscribe, snapshot);
   const remoteSubscribe = useCallback((listener: () => void) => {
     const unsubscribe = onPageSyncStatusChange(pageId, workspaceId, listener);
@@ -23,7 +31,7 @@ export function EditorSyncStatus({ pageId, workspaceId, enabled }: { pageId: str
         {local === 'saving' ? <Loader2 size={13} className="animate-spin" /> : local === 'error' ? <AlertCircle size={13} /> : <Check size={13} />}{label}
       </span>
       {local === 'error' && <button className="flex items-center gap-1 underline underline-offset-2" disabled={retrying} onClick={async () => {
-        setRetrying(true); try { await persistPageState(pageId); } catch { /* Failed work stays queued for another retry. */ } finally { setRetrying(false); }
+        setRetrying(true); try { for (const id of persistenceIds) { await flushLocalWrites(id); await persistPageState(id); } } catch { /* Failed work stays queued for another retry. */ } finally { setRetrying(false); }
       }}><RotateCcw size={12} />Retry save</button>}
       {enabled && <span className="flex items-center gap-2 text-[var(--color-text-secondary)]">{remote === 'offline' || remote === 'error' ? <CloudOff size={13} /> : <Cloud size={13} />}{remoteLabel}</span>}
     </div>

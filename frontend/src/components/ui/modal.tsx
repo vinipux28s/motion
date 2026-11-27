@@ -13,6 +13,8 @@ interface ModalRequest {
   id: number;
   type: "alert" | "confirm" | "prompt";
   title?: string;
+  confirmLabel?: string;
+  destructive?: boolean;
   message: string;
   defaultValue?: string;
   placeholder?: string;
@@ -50,10 +52,12 @@ export function motionAlert(message: string, title?: string): Promise<void> {
 export function motionConfirm(
   message: string,
   title?: string,
+  options?: { confirmLabel?: string; destructive?: boolean },
 ): Promise<boolean> {
   return new Promise((resolve) => {
     useModalStore.getState().push({
       type: "confirm",
+      ...options,
       message,
       title,
       resolve: (v) => resolve(v as boolean),
@@ -109,11 +113,11 @@ function ModalDialog({ req, onResolve }: { req: ModalRequest; onResolve: (value:
       <DialogContent className="max-w-md">
         <DialogTitle>{req.title ?? (req.type === "alert" ? "Notice" : req.type === "confirm" ? "Confirm" : "Input")}</DialogTitle>
         <DialogDescription>{req.message}</DialogDescription>
-        <form onSubmit={event => { event.preventDefault(); confirm(); }} className="space-y-5">
+        <form noValidate onSubmit={event => { event.preventDefault(); confirm(); }} className="space-y-5">
           {req.type === "prompt" && <input autoFocus aria-label={req.message} placeholder={req.placeholder} value={value} onChange={event => setValue(event.target.value)} className="studio-input w-full" />}
           <div className="flex justify-end gap-2">
             {req.type !== "alert" && <Button type="button" variant="outline" onClick={cancel}>Cancel</Button>}
-            <Button type="submit">{req.type === "confirm" ? "Confirm" : "OK"}</Button>
+            <Button type="submit" variant={req.destructive ? "destructive" : "default"}>{req.confirmLabel ?? (req.type === "confirm" ? "Confirm" : "OK")}</Button>
           </div>
         </form>
       </DialogContent>

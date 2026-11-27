@@ -13,6 +13,8 @@ import { useBlockStore } from './stores/block-store';
 import { useWorkspaceStore } from './stores/workspace-store';
 import { useUIStore } from './stores/ui-store';
 import { useTabStore } from './stores/tab-store';
+import { useAuthStore } from './stores/auth-store';
+import { Login } from './components/Login';
 import { connectWorkspaceTree, startSyncLoop, stopSyncLoop } from './lib/sync-engine';
 import { queueLinkedBlockFocus } from './lib/editor-block-menu';
 import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
@@ -98,6 +100,12 @@ function AppLayout() {
         const match = raw.match(/motion:\/\/page\/([a-zA-Z0-9-]+)/);
         if (match?.[1]) {
           const pageId = match[1];
+          const url = new URL(raw);
+          const databaseId = url.searchParams.get('database'), viewId = url.searchParams.get('view');
+          if (databaseId && viewId) {
+            try { localStorage.setItem(`motion-database-view:${databaseId}`, viewId); } catch { /* Session-only selection. */ }
+            window.dispatchEvent(new CustomEvent('motion:database-view', { detail: { databaseId, viewId } }));
+          }
           queueLinkedBlockFocus(raw, pageId);
           useBlockStore.getState().setActivePageId(pageId);
         }
@@ -238,9 +246,11 @@ function AppLayout() {
 }
 
 function App() {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+
   return (
     <QueryClientProvider client={queryClient}>
-      <AppLayout />
+      {isAuthenticated ? <AppLayout /> : <Login />}
       <Toaster />
       <MotionModalProvider />
     </QueryClientProvider>
