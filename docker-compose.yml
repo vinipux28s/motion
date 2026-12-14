@@ -29,7 +29,7 @@ services:
       dockerfile: Dockerfile
       args:
         # Added a default fallback value here to prevent pipeline build warnings
-        VITE_API_URL: ${LANDING_PAGE_VITE_API_URL:-https://api.motion.oleksandr-vinichenko.xyz}
+        VITE_API_URL: ${LANDING_PAGE_VITE_API_URL:-https://api.motion.oleksandr-vinichenko.com}
     container_name: motion-landing-page
     restart: always
     ports:

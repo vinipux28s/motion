@@ -167,8 +167,12 @@ builder.Services.AddCors(options =>
                 if (uri.Scheme == "tauri")
                     return true;
 
-                // Production + *.motion.preview.oleksandr-vinichenko.xyz
-                return uri.Host == "motion.oleksandr-vinichenko.xyz"
+                // Production + *.motion.preview.oleksandr-vinichenko.{com,xyz}
+                return uri.Host.Equals("motion.oleksandr-vinichenko.com", StringComparison.OrdinalIgnoreCase)
+                    || uri.Host.Equals("app.motion.oleksandr-vinichenko.com", StringComparison.OrdinalIgnoreCase)
+                    || uri.Host.EndsWith(".motion.preview.oleksandr-vinichenko.com", StringComparison.OrdinalIgnoreCase)
+                    || uri.Host.Equals("motion.oleksandr-vinichenko.xyz", StringComparison.OrdinalIgnoreCase)
+                    || uri.Host.Equals("app.motion.oleksandr-vinichenko.xyz", StringComparison.OrdinalIgnoreCase)
                     || uri.Host.EndsWith(".motion.preview.oleksandr-vinichenko.xyz", StringComparison.OrdinalIgnoreCase)
                     || uri.Host == "tauri.localhost";
             })
