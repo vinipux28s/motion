@@ -102,6 +102,7 @@ builder.Services.AddCors(options =>
                 "http://localhost:4173",
                 "tauri://localhost",
                 "https://tauri.localhost",
+                "https://motion.oleksandr-vinichenko.com",
                 "https://motion.oleksandr-vinichenko.xyz")
             .AllowAnyHeader()
             .AllowAnyMethod()

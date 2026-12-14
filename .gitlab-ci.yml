@@ -6,7 +6,8 @@ stages:
   - release
 
 variables:
-  PREVIEW_ROOT: "motion.oleksandr-vinichenko.xyz"
+  PREVIEW_ROOT: "motion.oleksandr-vinichenko.com"
+  LEGACY_PREVIEW_ROOT: "motion.oleksandr-vinichenko.xyz"
   DOCKER_DRIVER: overlay2
   DOCKER_BUILDKIT: "1"
 
@@ -76,11 +77,15 @@ prepare-vars:
         echo "DB_NAME=motion_prod" >> deploy.env
         echo "DOM_FRONT=$PREVIEW_ROOT" >> deploy.env
         echo "DOM_API=api.$PREVIEW_ROOT" >> deploy.env
+        echo "DOM_FRONT_LEGACY=$LEGACY_PREVIEW_ROOT" >> deploy.env
+        echo "DOM_API_LEGACY=api.$LEGACY_PREVIEW_ROOT" >> deploy.env
         echo "ENV_NAME=production" >> deploy.env
       else
         echo "DB_NAME=motion_preview_$DB_SLUG" >> deploy.env
         echo "DOM_FRONT=$CI_COMMIT_REF_SLUG.$PREVIEW_ROOT" >> deploy.env
         echo "DOM_API=api-$CI_COMMIT_REF_SLUG.$PREVIEW_ROOT" >> deploy.env
+        echo "DOM_FRONT_LEGACY=$CI_COMMIT_REF_SLUG.$LEGACY_PREVIEW_ROOT" >> deploy.env
+        echo "DOM_API_LEGACY=api-$CI_COMMIT_REF_SLUG.$LEGACY_PREVIEW_ROOT" >> deploy.env
         echo "ENV_NAME=preview/$CI_COMMIT_REF_SLUG" >> deploy.env
       fi
   artifacts:
@@ -146,6 +151,8 @@ package-landing-page:
       require "${DB_NAME:-}" DB_NAME
       require "${DOM_FRONT:-}" DOM_FRONT
       require "${DOM_API:-}" DOM_API
+      require "${DOM_FRONT_LEGACY:-}" DOM_FRONT_LEGACY
+      require "${DOM_API_LEGACY:-}" DOM_API_LEGACY
       require "${CENTRAL_DB_PASSWORD:-}" CENTRAL_DB_PASSWORD
       require "${ENV_NAME:-}" ENV_NAME
 
@@ -248,7 +255,7 @@ package-landing-page:
               max-size: "10m"
               max-file: "3"
           labels:
-            caddy: ${DOM_API}
+            caddy: "${DOM_API_LEGACY}, ${DOM_API}"
             caddy.reverse_proxy: "{{upstreams 8080}}"
 
         landing-page:
@@ -263,7 +270,7 @@ package-landing-page:
               max-size: "10m"
               max-file: "3"
           labels:
-            caddy: ${DOM_FRONT}
+            caddy: "${DOM_FRONT_LEGACY}, ${DOM_FRONT}"
             caddy.reverse_proxy: "{{upstreams 80}}"${AUTH_LABELS}
 
       networks:
@@ -335,8 +342,8 @@ package-landing-page:
       echo " Deployed: $STACK_NAME"
       echo " Path:     ~/$REMOTE_DIR"
       echo "=========================================="
-      echo "  Landing Page → https://$DOM_FRONT"
-      echo "  Backend API  → https://$DOM_API"
+      echo "  Landing Page → https://$DOM_FRONT (legacy: https://$DOM_FRONT_LEGACY)"
+      echo "  Backend API  → https://$DOM_API (legacy: https://$DOM_API_LEGACY)"
       echo "=========================================="
       echo ""
 
