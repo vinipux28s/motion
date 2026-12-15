@@ -204,16 +204,16 @@ package-landing-page:
         mv deploy-out/.env.tmp deploy-out/.env
       done
 
-      # .NET 10 runtime: low-RAM for previews, max throughput for production
+      # .NET 10 runtime: Workstation GC and diagnostics off for single-vCPU VPS efficiency
       if [ "${ENV_NAME}" != "production" ]; then
         echo "Preview .NET flags: Workstation GC, diagnostics off, invariant globalization"
         DOTNET_gcServer=0
         DOTNET_EnableDiagnostics=0
         DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
       else
-        echo "Production .NET flags: Server GC, diagnostics on, full globalization"
-        DOTNET_gcServer=1
-        DOTNET_EnableDiagnostics=1
+        echo "Production .NET flags: Workstation GC (1-vCPU), diagnostics off, full globalization"
+        DOTNET_gcServer=0
+        DOTNET_EnableDiagnostics=0
         DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=0
       fi
 
