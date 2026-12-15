@@ -24,6 +24,10 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  build: {
+    // Let the browser fetch the CRDT and ProseMirror code in parallel on guest visits only.
+    rollupOptions: { output: { manualChunks: { sync: ['yjs'], editor: ['prosemirror-view', 'prosemirror-state'] } } },
+  },
   resolve: {
     alias: {
       // Alias @ to the src directory
