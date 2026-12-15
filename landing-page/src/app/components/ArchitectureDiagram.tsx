@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Cloud, Database, HardDrive, RadioTower, Server } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 
 type FlowTarget = "local" | "relay" | "cloud" | "services";
 
@@ -42,6 +42,7 @@ const nodes: Array<{
 ];
 
 export function ArchitectureDiagram() {
+  const reducedMotion = useReducedMotion();
   const [activeTarget, setActiveTarget] = useState<FlowTarget>("relay");
 
   return (
@@ -49,7 +50,7 @@ export function ArchitectureDiagram() {
       className="relative overflow-hidden rounded-[8px] border border-border bg-card/70 p-4 backdrop-blur sm:p-6 lg:p-8"
       onMouseLeave={() => setActiveTarget("relay")}
     >
-      <svg
+      {!reducedMotion && <svg
         className="pointer-events-none absolute inset-0 hidden h-full w-full lg:block"
         viewBox="0 0 1100 420"
         preserveAspectRatio="none"
@@ -91,36 +92,39 @@ export function ArchitectureDiagram() {
         />
 
         <motion.circle
+          initial={{ x: 170, y: 210 }}
           r="5"
           fill="rgb(16 185 129)"
           animate={
             activeTarget === "local"
-              ? { cx: [138, 190, 190, 138, 138], cy: [210, 178, 242, 242, 210], opacity: [0.35, 1, 1, 0.8, 0.35] }
-              : { cx: [170, 365, 550, 735, 930], cy: [210, 145, 210, 285, 210], opacity: [0.2, 1, 1, 1, 0.2] }
+              ? { x: [138, 190, 190, 138, 138], y: [210, 178, 242, 242, 210], opacity: [0.35, 1, 1, 0.8, 0.35] }
+              : { x: [170, 365, 550, 735, 930], y: [210, 145, 210, 285, 210], opacity: [0.2, 1, 1, 1, 0.2] }
           }
           transition={{ duration: activeTarget === "local" ? 1.8 : 3.2, repeat: Infinity, ease: "easeInOut" }}
         />
         <motion.circle
+          initial={{ x: 930, y: 210 }}
           r="5"
           fill="rgb(34 211 238)"
           animate={
             activeTarget === "cloud"
-              ? { cx: [550, 625, 760], cy: [210, 124, 106], opacity: [0.2, 1, 0.2] }
-              : { cx: [930, 735, 550, 365, 170], cy: [210, 285, 210, 145, 210], opacity: [0.2, 1, 1, 1, 0.2] }
+              ? { x: [550, 625, 760], y: [210, 124, 106], opacity: [0.2, 1, 0.2] }
+              : { x: [930, 735, 550, 365, 170], y: [210, 285, 210, 145, 210], opacity: [0.2, 1, 1, 1, 0.2] }
           }
           transition={{ duration: activeTarget === "cloud" ? 2 : 3.5, repeat: Infinity, ease: "easeInOut" }}
         />
         <motion.circle
+          initial={{ x: 170, y: 210 }}
           r="5"
           fill="rgb(251 191 36)"
           animate={
             activeTarget === "services"
-              ? { cx: [550, 625, 760], cy: [210, 316, 336], opacity: [0.2, 1, 0.2] }
-              : { cx: [170, 365, 550, 735, 930], cy: [210, 145, 210, 285, 210], opacity: [0.1, 0.7, 1, 0.7, 0.1] }
+              ? { x: [550, 625, 760], y: [210, 316, 336], opacity: [0.2, 1, 0.2] }
+              : { x: [170, 365, 550, 735, 930], y: [210, 145, 210, 285, 210], opacity: [0.1, 0.7, 1, 0.7, 0.1] }
           }
           transition={{ duration: activeTarget === "services" ? 2 : 3.8, repeat: Infinity, ease: "easeInOut", delay: 0.35 }}
         />
-      </svg>
+      </svg>}
 
       <div className="relative z-10 grid gap-4 lg:grid-cols-4">
         {nodes.map((node, index) => {
@@ -137,6 +141,8 @@ export function ArchitectureDiagram() {
                   : "border-border bg-background/65 hover:border-accent/30"
               } ${index === 1 ? "lg:mt-24" : index === 2 ? "lg:mt-10" : index === 3 ? "lg:mt-24" : ""}`}
               onMouseEnter={() => setActiveTarget(node.id)}
+              aria-pressed={isActive}
+              onClick={() => setActiveTarget(node.id)}
               onFocus={() => setActiveTarget(node.id)}
             >
               <div className="flex items-center justify-between gap-3">

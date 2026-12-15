@@ -6,7 +6,7 @@ import {
   Code2,
   Command as CommandIcon,
   Database,
-  Github,
+  Gitlab,
   Lock,
   Network,
   RadioTower,
@@ -85,8 +85,8 @@ export default function App() {
       <div className="relative z-10">
         <nav className="fixed top-0 z-50 w-full border-b border-border/80 bg-background/80 backdrop-blur-xl">
           <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
-            <a href="#" className="flex items-center gap-3" aria-label="Motion home">
-              <span className="flex size-8 items-center justify-center rounded-[8px] border border-border bg-foreground text-sm font-semibold text-background">
+            <a href="#" className="flex items-center gap-3" title="Motion home">
+              <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-[8px] border border-border bg-foreground text-sm font-semibold text-background">
                 M
               </span>
               <span className="text-sm font-semibold">Motion</span>
@@ -107,10 +107,10 @@ export default function App() {
             <div className="flex items-center gap-2">
               <ThemeToggle />
               <a
-                href="#waitlist"
+                href="/?guest=1"
                 className="inline-flex h-9 items-center justify-center rounded-[8px] bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
               >
-                Join
+                Try Motion
               </a>
             </div>
           </div>
@@ -136,21 +136,21 @@ export default function App() {
 
                   <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
                     <a
-                      href="#waitlist"
+                      href="/?guest=1"
                       className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[8px] bg-primary px-5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 sm:w-auto"
                     >
-                      Join the waitlist
+                      Open guest workspace
                       <ArrowRight className="size-4" />
                     </a>
             
                     <a
-                      href="https://github.com/vinipux28/motion"
+                      href="https://gitlab.com/vinipux28/motion"
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[8px] border border-border bg-card/70 px-5 text-sm font-medium text-foreground backdrop-blur transition-colors hover:bg-secondary/70 sm:w-auto"
                     >
-                      <Github className="size-4" />
-                      GitHub
+                      <Gitlab className="size-4" />
+                      GitLab
                     </a>
                   </div>
 
